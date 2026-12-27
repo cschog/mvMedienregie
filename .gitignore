@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+build/
+dist/
+*.deb
+*.zip
+*.log
+.env
+.env.*
+profiles.json
+active.json
+operation.lock

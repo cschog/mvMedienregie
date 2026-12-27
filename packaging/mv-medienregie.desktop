@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MV Medienregie
+Comment=Mitgliederversammlung vorbereiten und Systemzustand wiederherstellen
+Exec=mv-medienregie
+Icon=preferences-system
+Terminal=false
+Categories=Settings;Utility;
+StartupNotify=true

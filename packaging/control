@@ -1,0 +1,11 @@
+Package: mv-medienregie
+Version: 0.1.1
+Section: utils
+Priority: optional
+Architecture: all
+Maintainer: MV Medienregie <local@example.invalid>
+Depends: python3, python3-gi, gir1.2-gtk-3.0, libglib2.0-bin, pulseaudio-utils, bluez
+Recommends: iputils-ping, blueman, lm-sensors
+Description: Lokale Medienregie-Konfiguration für Mitgliederversammlungen
+ GTK-Anwendung für Linux Mint mit Profilen, OneDrive-Steuerung,
+ Audio, Bluetooth und dauerhaft gesicherter Wiederherstellung.
