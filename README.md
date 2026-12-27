@@ -1,0 +1,136 @@
+# MV Medienregie 0.1.1
+
+Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
+Python 3 und GTK 3, nativ, ohne Online-Dienst.
+
+## Aktualisieren / Installieren
+
+Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
+
+    cd ~/Downloads
+    sudo apt install ./mv-medienregie_0.1.1_all.deb
+
+Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
+
+    mv-medienregie
+
+Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betrieb nicht.
+Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
+OBS ist bewusst nicht enthalten.
+
+## Änderungen gegenüber 0.1.0
+
+- Verständliche deutschsprachige Status- und Einstellungsnamen, korrekte Änderungsrichtung
+  bei der Wiederherstellung und unmittelbar sichtbares Sicherungsjournal beim App-Neustart.
+- CPU-Auslastung unabhängig von der Temperatur; fehlerhafte Einzelsensoren werden
+  übersprungen; Fallback auf CPU-Thermal-Zonen.
+- OneDrive: Dienstzustand, Autostart, Einrichtungsindikator und lokale Konto-Hinweise.
+  Warnung und Bestätigung vor Start/Neustart bzw. Aktivierung des Autostarts.
+- Aktuelle Standard-Audiogeräte, individuell steuerbare Lautstärke (0–100 %),
+  kurzer lokaler Testton und viersekündiger Mikrofontest mit Pegelanzeige.
+- Lautstärkeänderungen über die App während der MV werden im Journal gesichert und
+  beim Verlassen wiederhergestellt, einschließlich ursprünglicher Kanalpegel.
+- Bluetooth-Auswahl beschränkt sich auf erkannte Audiogeräte; Verbindungsstatus,
+  getrennte Aktionen zum Koppeln, Verbinden und Trennen.
+- Wartung: übersichtlicher Status, OS/Kernel, Updates, Security-Näherung,
+  Neustartmarker, letzte nachweisbare Paketlistenaktualisierung und Anzahl der
+  automatisch als entfernbar erkannten Pakete. Technische Details aufklappbar.
+
+## Empfohlener Funktionstest auf KJNRW / Frodo
+
+1. **Übersicht:** CPU-Auslastung aktualisiert sich nach etwa 8 Sekunden. Wenn
+   kein Sensor erkannt wird, hilft »Temperatursensoren prüfen«.
+2. **System / OneDrive:** auf KJNRW nur Status prüfen; keinen unbekannten
+   Microsoft-Account verbinden. Auf Frodo gezielt Stoppen/Starten/Autostart testen.
+3. **Audio / Bluetooth:** »Geräte aktualisieren«, Standardgeräte kontrollieren.
+   Gewünschtes Gerät auswählen, »Jetzt anwenden« und eventuell »Im Profil speichern«.
+   Lautstärke erst mit »Übernehmen« ändern. Testton einzeln testen; Mikrofontest starten
+   und während vier Sekunden sprechen. Es wird kein Audiofile des Mikrofons gespeichert.
+4. Bluetooth: nur gekoppelte erkannte Audiogeräte stehen zur Steuerung bereit.
+   Neue Geräte in der Mint-Bluetooth-Verwaltung koppeln. Nach dem Verbinden
+   ggf. erneut Audiogeräte aktualisieren, Standardgerät auswählen und anwenden.
+5. MV-Profil in **System / OneDrive** festlegen und speichern. Auf **Übersicht**
+   »Änderungen prüfen«, dann »MV-Modus aktivieren«. Während der Sitzung
+   Lautstärke über GUI verändern. App schließen/erneut öffnen: Die gesicherte
+   Ausgangskonfiguration muss sofort erscheinen.
+6. »Normalbetrieb wiederherstellen«. Eventuelle Wiederherstellungsfehler beheben
+   (z. B. Audiogerät wieder verbinden) und erneut versuchen.
+7. **Wartung:** lokale Prüfung. Paketlisten online aktualisieren (Terminal),
+   anschließend lokale Prüfung wiederholen. Keine Änderungen ohne Bestätigung.
+8. **Medienregie:** Companion, Teams, Saalton-Skript und ATEM-Netzwerk prüfen.
+
+## Sicherheit und Grenzen
+
+- Der MV-Modus speichert alle unterstützten ausgewählten Cinnamon-Einstellungen sowie
+  OneDrive-Laufzustand und Standard-Audio-Geräte, auch wenn sie bei Aktivierung unverändert
+  bleiben. Vor jeder Mutation wird der lokale Journalstatus atomar geschrieben.
+- Manuelle Änderungen an den gesicherten Werten während einer MV werden beim Beenden
+  auf den Ursprungszustand zurückgesetzt. Fehlgeschlagene Wiederherstellungen lassen sich
+  erneut versuchen. Eine neue Sitzung überschreibt niemals eine offene Sicherung.
+- Die App ändert weder OneDrive-Kontodaten noch löscht sie Dateien. Start/Stopp und
+  Autostart sind separate Aktionen; eine manuelle Autostart-Änderung bleibt bestehen.
+  Ein ursprünglich fehlgeschlagener Dienst wird nicht absichtlich wieder in einen
+  Fehlerzustand gebracht; er bleibt gestoppt.
+- Der Einrichtungsindikator prüft ausschließlich, ob eine nichtleere lokale Token-Datei
+  im Standardpfad vorhanden ist, ohne deren Inhalt zu lesen. Er beweist weder eine
+  erfolgreiche Anmeldung noch ein bestimmtes Konto. Abweichende Dienstkonfigurationen
+  werden ggf. als nicht prüfbar angezeigt. Kontohinweise werden nur bei ausdrücklich
+  vorhandenen E-Mail-Feldern in der lokalen Konfiguration gezeigt; sonst bleibt die
+  Identität unverifiziert. Es wird keine automatische Anmeldung durchgeführt.
+- Bluetooth-Verbindungen können manuell gesteuert werden. Die App paart keine Geräte
+  selbst und stellt den früheren Bluetooth-Verbindungszustand nicht automatisch wieder her.
+  Standard-Audio-Geräte werden wiederhergestellt, sofern sie verfügbar sind.
+  Bereits laufende Audio-Streams (z. B. Teams) können ein Gerät separat gewählt haben.
+  Nur in der App vorgenommene Lautstärkeänderungen innerhalb des MV-Modus sind neu
+  journalisiert; außerhalb der App vorgenommene Pegeländerungen nicht generell.
+- Beamer und Monitorlayout werden über die Mint-Anzeigeeinstellungen eingerichtet.
+  Das physische Bildschirm-Layout wird nicht gesichert.
+- Companion/Teams werden manuell gestartet. Kein ungefragtes Beenden laufender Prozesse.
+  Wenn kein Companion-Startbefehl gesetzt ist, wird nur dessen lokale Weboberfläche geöffnet.
+  Standard-Port 8000 und ATEM-Adresse 192.168.10.20 müssen geprüft werden.
+  Der ATEM-Test ist ein Ping, kein ATEM-Protokolltest; Companion wird per TCP geprüft.
+- Updates: Die lokale Prüfung simuliert APT upgrade; dadurch werden nur entsprechend
+  aktualisierbare Pakete angezeigt (keine Garantie über durch Phasing/Abhängigkeiten
+  zurückgehaltene Pakete). Security-Quellen werden anhand der Ausgabe angenähert.
+  Der Neustartmarker ist ein Hinweis, keine Garantie über den tatsächlichen Bedarf.
+  Zeitpunkt der letzten Aktualisierung: APT-Erfolgsmarker oder erfolgreich über die App
+  gestarteter Paketlistenrefresh. Fehlen beide, wird kein Datum angenommen.
+  Internetabfrage erfolgt durch expliziten Paketlistenrefresh. APT-Refresh,
+  Upgrade und Autoremove laufen nach Bestätigung im Terminal mit sudo, ohne -y.
+  Die Mint-Updateverwaltung kann für Versionsupgrades geöffnet werden. Kein automatischer
+  Neustart. Systemweite Update-Dienste werden nur angezeigt, nicht deaktiviert.
+  Während des MV-Modus sind die Wartungs-Installationsaktionen der App gesperrt;
+  andere Programme oder Systemdienste sind davon nicht betroffen.
+- Energiesparschlüssel variieren je nach Cinnamon-Version. Die App prüft sie vor
+  Anwendung und meldet nicht vorhandene oder nicht beschreibbare Einstellungen.
+  Systemweite logind-Richtlinien werden nicht geändert. Insbesondere das Zuklappen
+  muss vor der MV am echten Rechner getestet werden.
+- Temperaturanzeige aus erkannten CPU-Sensoren; fehlende oder unlesbare Sensoren
+  werden nicht geschätzt.
+- Version 0.1.0 wurde auf KJNRW erfolgreich für Aktivierung, App-Neustart,
+  Wiederherstellung, Audioerkennung und APT-Test geprüft. Version 0.1.1 hat neue
+  automatisierte Tests; GUI und Hardwareintegration müssen erneut auf beiden
+  Zielrechnern geprüft werden.
+
+## Konfiguration und Wiederherstellung
+
+Profile: `~/.config/mv-medienregie/profiles.json`
+Wiederherstellungsjournal: `~/.local/state/mv-medienregie/active.json`
+(XDG-Verzeichnisse werden berücksichtigt.)
+
+Bei Fehlern nicht die Journaldatei löschen. App starten und erneut wiederherstellen.
+Falls GUI nicht startbar ist, kann als gleicher Desktop-Benutzer in einem Terminal
+die Wiederherstellung ausgeführt werden:
+
+    mv-medienregie --restore
+
+## Entwicklung
+
+    cd mv-medienregie
+    /usr/bin/python3 -m unittest discover -s tests -v
+    /usr/bin/python3 -m mv
+
+Paket erstellen:
+
+    ./build-deb.sh
+
