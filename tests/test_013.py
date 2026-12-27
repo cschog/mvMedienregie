@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 from mv import core, diagnostics as diag
 
 class NewFeaturesTest(unittest.TestCase):
@@ -49,21 +49,25 @@ class NewFeaturesTest(unittest.TestCase):
                 self.assertEqual(journal.restore()["status"],"restored")
                 self.assertTrue(old[0])
 
-    def test_companion_only_configured_location(self):
-        self.assertEqual(core.companion_button_location("2/0/0"),(2,0,0))
-        for value in ("","0/0/0","http://example.org","1/0/0/press","1/../0"):
-            with self.assertRaises(ValueError): core.companion_button_location(value)
-        with patch.object(core.urllib.request,"build_opener") as build:
-            response=MagicMock()
-            response.__enter__.return_value.status=200
-            build.return_value.open.return_value=response
-            self.assertIn("nicht automatisch verifiziert",core.companion_press(8000,"2/0/0"))
-            request=build.return_value.open.call_args.args[0]
-            self.assertEqual(request.get_method(),"POST")
-            self.assertEqual(request.full_url,"http://127.0.0.1:8000/api/location/2/0/0/press")
-            self.assertIsNone(core.NoRedirect().redirect_request(None,None,None,None,None))
-            with self.assertRaises(ValueError):
-                core.companion_press(8000,"")
+    def test_retired_companion_deletion_profile_option(self):
+        with tempfile.TemporaryDirectory() as t, patch.object(core,"ROOT",Path(t)):
+            path=Path(t)/"profiles.json"
+            original={"Hybrid":{"sink":"unchanged","companion_media_button":"2/0/1",
+                                "companion_port":8001,"future_setting":True},
+                      "Techniktest":{"onedrive":False}}
+            core.atomic(path,original)
+            loaded=core.profiles()
+            expected={"Hybrid":{"sink":"unchanged","companion_port":8001,"future_setting":True},
+                      "Techniktest":{"onedrive":False}}
+            self.assertEqual(loaded,expected)
+            self.assertEqual(core.read(path,None),original) # read-only startup
+            core.save_profiles(original)
+            self.assertEqual(core.read(path,None),expected)
+
+    def test_no_programmatic_companion_button_press(self):
+        self.assertNotIn("companion_media_button",core.DEFAULTS)
+        self.assertFalse(hasattr(core,"companion_press"))
+        self.assertFalse(hasattr(core,"companion_button_location"))
 
 if __name__=="__main__":
     unittest.main()

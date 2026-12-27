@@ -1,4 +1,4 @@
-# MV Medienregie 0.1.3
+# MV Medienregie 0.1.4
 
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
@@ -8,7 +8,7 @@ Python 3 und GTK 3, nativ, ohne Online-Dienst.
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
 
     cd ~/Downloads
-    sudo apt install ./mv-medienregie_0.1.3_all.deb
+    sudo apt install ./mv-medienregie_0.1.4_all.deb
 
 Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 
@@ -17,6 +17,54 @@ Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betrieb nicht.
 Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
 OBS ist bewusst nicht enthalten.
+
+## Änderungen in 0.1.4
+
+- Die einmalig benötigte und auf Frodo erfolgreich getestete ATEM-Medienlöschfunktion
+  wurde vollständig aus der App entfernt. Das Löschen erfolgt bei Bedarf direkt in
+  Companion, siehe die nachfolgende Anleitung.
+- Bereits gespeicherte ATEM-Löschtasten aus 0.1.3 werden ignoriert. Beim nächsten
+  bewussten Speichern eines Profils wird das alte Feld entfernt; alle anderen Werte
+  und das Wiederherstellungsjournal bleiben unverändert.
+
+### ATEM-Medienpool bei Bedarf über Companion bereinigen
+
+Auf Frodo mit Companion 5.1.5 und dem installierten ATEM-Modul erfolgreich getestet.
+Die Funktion ist für einmalige Wartung gedacht und benötigt MV Medienregie nicht.
+
+1. Originaldateien aller benötigten Standbilder sichern. Die Löschung am ATEM
+   ist nicht rückgängig zu machen. Nicht während der Mitgliederversammlung ausführen.
+2. ATEM per LAN anschließen. Unter **Connections** in Companion prüfen, ob die
+   ATEM-Verbindung aktiv ist.
+3. Unter **Buttons** rechts oben **Pages** öffnen, eine zusätzliche Seite
+   **Wartung** anlegen bzw. auswählen. Die vorhandene Seite 1 mit den Regietasten
+   bleibt unverändert.
+4. Eine temporäre freie Taste auf der Wartungsseite erstellen, zum Beispiel
+   `2/0/1` (zweite Taste in der obersten Reihe auf Page 2; die erste Spalte
+   bleibt für die Seitennavigation reserviert). Unter **Style** rot gestalten
+   und mit **Medien löschen** beschriften.
+5. Unter **Step 1 → Press actions → + Add action** die Aktion
+   **ATEM: Media player: Delete still** suchen und hinzufügen.
+   Im Feld **Source** genau den gewünschten Still-Speicherplatz auswählen.
+   Zuerst ein entbehrliches Testbild verwenden.
+6. Nur wenn weitere Bilder gelöscht werden sollen: dieselbe Aktion für jeden
+   gewünschten Speicherplatz duplizieren und den jeweiligen **Source** ändern.
+   Nicht versehentlich weiterhin benötigte Bilder auswählen.
+7. Nach Kontrolle der ausgewählten Speicherplätze die Taste mit **Test**
+   auslösen. In der Medienverwaltung des ATEM kontrollieren, welche Bilder
+   entfernt wurden. Die Companion-Taste selbst hat keine zusätzliche
+   Sicherheitsabfrage.
+8. Falls nötig, die gesicherten Grafiken neu in den ATEM-Medienpool einlesen und
+   die Still-Nummern der Regietasten (Begrüßung, Agenda, Pause, Abschluss) in
+   Companion an die neuen Speicherplätze anpassen und testen.
+9. Danach die temporäre Löschtaste auswählen und über das Papierkorb-Symbol
+   entfernen. Prüfen, dass nur diese Taste und nicht die ganze Seite gelöscht
+   wird. Für den laufenden MV-Betrieb ist keine Löschtaste erforderlich.
+
+Die bekannten MV-Grafiken heißen `01_Begruessung.png`, `02_Agenda.png`,
+`03_Pause.png` und `04_Abschluss.png`. Speicherplatznummern sind nach dem
+Neueinlesen zu prüfen, nicht fest anzunehmen. Verwendet wird die native
+Companion-Aktion **Delete still**, keine OBS- oder zusätzliche ATEM-Steuerung.
 
 ## Änderungen in 0.1.3
 
@@ -38,30 +86,7 @@ OBS ist bewusst nicht enthalten.
   Stummschaltung werden bei manuellen Änderungen im MV-Modus journalisiert.
 - Mikrofontest: Live-Pegel nach Abschluss zurücksetzen, Maximalwert separat anzeigen;
   Hinweis auf mögliche Übersteuerung bei nahezu 100 %.
-- Optionale ATEM-Löschtaste über Companion, ausschließlich im Normalbetrieb
-  und nach Bestätigung. Sie startet keine Löschung bei Diagnose oder MV-Aktivierung.
-
-### ATEM-Medienpool über Companion löschen
-
-1. ATEM verbinden und die Verbindung in Companion prüfen. Das installierte
-   ATEM-Modul muss die gewünschten Medien-Löschaktionen bereitstellen. Die offizielle
-   Moduldokumentation führt das Löschen von Standbildern derzeit nicht auf;
-   die Verfügbarkeit muss in der installierten Modulversion geprüft werden.
-   Falls keine passende Aktion verfügbar ist, funktioniert diese Anbindung noch nicht
-   als Medienpool-Löschung und benötigt eine zusätzliche ATEM-Integration.
-2. In Companion eine separate Taste anlegen, ausschließlich mit den gewünschten
-   Löschaktionen (nur für die tatsächlich gewünschten Media-Pool-Slots).
-   Vor dem produktiven Einsatz mit entbehrlichen Testmedien prüfen.
-3. In der App unter **Medienregie** die Position der Taste als Seite/Zeile/Spalte
-   eintragen (Beispiel: `2/0/0`) und die Konfiguration im Profil speichern.
-4. Zum Löschen **ATEM-Medienpool löschen (Companion)** wählen und bestätigen.
-
-Die App sendet einen HTTP-POST an Companion auf 127.0.0.1 mit dem konfigurierten
-Port. Sie legt keine Taste an, kennt deren Aktionen nicht und überprüft nicht,
-welche Medien tatsächlich gelöscht wurden. Ein HTTP-Erfolg bestätigt nur den
-angenommenen Tastendruck. Die Löschung am ATEM kontrollieren. Löschen ist nicht
-durch die Wiederherstellung rückgängig zu machen. Eine leere Tastenposition lässt
-die Funktion ohne Wirkung. Die Hardware-Integration ist vor Ort zu testen.
+- Eine optionale ATEM-Löschtaste wurde erprobt und in 0.1.4 wieder entfernt.
 
 ## Änderungen in 0.1.2
 

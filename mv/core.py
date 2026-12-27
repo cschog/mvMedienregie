@@ -11,7 +11,6 @@ import socket
 import subprocess
 import tempfile
 import time
-import urllib.request
 
 ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config"))/"mv-medienregie"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home()/".local/state"))/"mv-medienregie"
@@ -20,7 +19,7 @@ DEFAULTS = {
     "sleep": True, "screen": True, "lock": True, "lid": True,
     "notifications": True, "onedrive": True, "sink": "", "source": "",
     "atem": "192.168.10.20", "companion_port": 8000,
-    "companion": "", "companion_media_button": "", "teams": "xdg-open https://teams.microsoft.com/",
+    "companion": "", "teams": "xdg-open https://teams.microsoft.com/",
     "saal": str(Path.home()/"Medienregie/Skripte/saal-ton.sh"),
 }
 GROUPS = {
@@ -68,16 +67,22 @@ def read(path, default):
     except FileNotFoundError:
         return default
 
+def _without_retired_profile_options(value):
+    # 0.1.3 stored an optional Companion deletion-button location.
+    # Preserve all other profile settings, including unknown future keys.
+    return {name:{k:v for k,v in profile.items() if k!="companion_media_button"}
+            for name,profile in value.items()}
+
 def profiles():
-    return read(ROOT/"profiles.json", {
+    return _without_retired_profile_options(read(ROOT/"profiles.json", {
         "Hybrid": DEFAULTS.copy(),
         "Präsenz": {**DEFAULTS, "source": "", "sink": ""},
         "Online-Schulung": {**DEFAULTS, "lid": False},
         "Techniktest": {**DEFAULTS, **dict.fromkeys(GROUPS, False), "onedrive": False},
-    })
+    }))
 
 def save_profiles(value):
-    atomic(ROOT/"profiles.json", value)
+    atomic(ROOT/"profiles.json", _without_retired_profile_options(value))
 
 def current_username():
     return pwd.getpwuid(os.getuid()).pw_name
@@ -472,28 +477,6 @@ def update_report():
             f"Neustartmarker: {'vorhanden' if reboot else 'nicht vorhanden'}\n"
             "Nur lokaler Paketindex; zunächst Paketlisten aktualisieren.\n\n"
             + "\n".join(lines))
-
-def companion_button_location(value):
-    m=re.fullmatch(r"([1-9]\d{0,3})/(\d{1,2})/(\d{1,2})",str(value).strip())
-    if not m:
-        raise ValueError("Companion-Taste als Seite/Zeile/Spalte eingeben, z. B. 2/0/0")
-    return tuple(map(int,m.groups()))
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args,**kwargs):
-        return None
-
-def companion_press(port,location):
-    page,row,col=companion_button_location(location)
-    if type(port) is not int or not 1<=port<=65535:
-        raise ValueError("Ungültiger Companion-Port")
-    url=f"http://127.0.0.1:{port}/api/location/{page}/{row}/{col}/press"
-    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
-    request=urllib.request.Request(url,data=b"",method="POST")
-    with opener.open(request,timeout=8) as response:
-        if not 200<=response.status<300:
-            raise RuntimeError("Companion HTTP-Fehler: "+str(response.status))
-    return "Companion hat den Tastendruck angenommen. ATEM-Medienpool kontrollieren; Löschung nicht automatisch verifiziert."
 
 def tcp_check(host, port):
     try:

@@ -543,7 +543,7 @@ class Window(Gtk.Window):
         box=self.page("Medienregie")
         self.line(box,"Lokale Medienregie-Konfiguration",True)
         self.entries={}
-        for key,label in (("atem","ATEM-Adresse"),("companion_port","Companion-Port"),("companion_media_button","ATEM-Löschtaste"),("companion","Companion-Startbefehl"),("teams","Teams-Startbefehl"),("saal","Saalton-Skript")):
+        for key,label in (("atem","ATEM-Adresse"),("companion_port","Companion-Port"),("companion","Companion-Startbefehl"),("teams","Teams-Startbefehl"),("saal","Saalton-Skript")):
             self.entries[key]=self.entry(box,label)
         self.button("Konfiguration im Profil speichern",self.save_media,box)
         r=self.row(box)
@@ -555,10 +555,6 @@ class Window(Gtk.Window):
         r=self.row(box)
         self.button("Beamer / Anzeige konfigurieren",lambda:self.launch(["cinnamon-settings","display"]),r)
         self.button("Netzwerkverbindungen prüfen",self.media_check,box)
-        self.section(box,"ATEM-Medienpool")
-        self.line(box,"Optionale dedizierte Companion-Taste: Seite/Zeile/Spalte (z. B. 2/0/0). Die gewünschte Löschaktion muss im installierten ATEM-Modul verfügbar und in Companion eingerichtet sein.")
-        self.media_clear_btn=self.button("ATEM-Medienpool löschen (Companion)",self.media_clear,box,"destructive-action")
-        self.line(box,"Nur im Normalbetrieb, nach Bestätigung. Es werden keine Medien automatisch gelöscht.")
         self.media_buffer=self.logbox(box)
         self.load_profile()
     def load_profile(self):
@@ -584,8 +580,6 @@ class Window(Gtk.Window):
             values["companion_port"]=int(values["companion_port"])
             if not 1<=values["companion_port"]<=65535:
                 raise ValueError("Port muss zwischen 1 und 65535 liegen.")
-            if values["companion_media_button"]:
-                core.companion_button_location(values["companion_media_button"])
             for k in ("teams","companion"):
                 shlex.split(values[k])
             p.update(values)
@@ -594,24 +588,6 @@ class Window(Gtk.Window):
             self.message.set_text("Medienregie-Profil gespeichert.")
         except Exception as e:
             self.dialog("Ungültige Konfiguration",str(e))
-    def media_clear(self):
-        if self.journal.state():
-            self.dialog("MV-Modus aktiv","Das Löschen ist nur im Normalbetrieb möglich.")
-            return
-        p=self.profile()
-        location=p["companion_media_button"]
-        if not location:
-            self.dialog("Companion-Taste fehlt","Bitte dedizierte ATEM-Löschtaste in Companion einrichten, hier Seite/Zeile/Spalte eintragen und Profil speichern.")
-            return
-        try:
-            core.companion_button_location(location)
-        except ValueError as e:
-            self.dialog("Ungültige Taste",str(e))
-            return
-        if self.dialog("ATEM-Medien wirklich löschen?",
-                       f"Die gespeicherte Companion-Taste {location} wird ausgelöst. Alle dort konfigurierten Löschaktionen sind möglich. Die Löschung ist nicht rückgängig zu machen. Bitte Taste, ATEM-Verbindung und gesicherte Medien vorher kontrollieren.",True):
-            self.task("ATEM-Löschtaste auslösen",lambda:core.companion_press(p["companion_port"],location),
-                      lambda msg:(self.media_buffer.set_text(msg),self.dialog("Companion-Tastendruck",msg)))
     def launch(self,args):
         try:
             subprocess.Popen(args,start_new_session=True)
@@ -733,13 +709,13 @@ class Window(Gtk.Window):
             self.selector.set_sensitive(not data)
             self.clone_btn.set_sensitive(not data)
             self.preview_btn.set_label("Gesicherte Einstellungen anzeigen" if data else "Änderungen prüfen")
-            for button in (self.quota_apply,self.quota_remove,self.media_clear_btn):
+            for button in (self.quota_apply,self.quota_remove):
                 button.set_sensitive(not data)
         except Exception as e:
             self.colored(self.status,"Sicherung nicht lesbar: "+str(e),"#BA3030")
             self.activate_btn.set_sensitive(False)
             self.restore_btn.set_sensitive(False)
-            for button in (self.quota_apply,self.quota_remove,self.media_clear_btn):
+            for button in (self.quota_apply,self.quota_remove):
                 button.set_sensitive(False)
         try:
             sample=diag.cpu_sample()
