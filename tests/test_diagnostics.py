@@ -78,7 +78,7 @@ class VolumeJournalTest(unittest.TestCase):
                 self.assertEqual(j.restore()["status"],"restored")
                 self.assertEqual(levels,[20000,21000])
     def test_missing_profile_device_keeps_baseline(self):
-        with patch.object(core,"get",side_effect=lambda o:"active" if o["kind"]=="onedrive" else "present"),patch.object(core,"audio_devices",return_value=["present"]):
+        with patch.object(core,"one_status",return_value={"unit":core.UNIT,"scope":"user"}),patch.object(core,"get",side_effect=lambda o:"active" if o["kind"]=="onedrive" else "present"),patch.object(core,"audio_devices",return_value=["present"]):
             ops,skipped=core.plan({"sink":"absent"})
         self.assertTrue(skipped)
         sink=next(op for op in ops if op.get("device")=="sink")

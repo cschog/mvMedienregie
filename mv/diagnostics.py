@@ -48,6 +48,8 @@ def value_text(op, value):
 def op_text(op, restore=False):
     key = op.get("key", op["label"])
     label = LABELS.get(key, op["label"])
+    if op.get("kind")=="onedrive" and op.get("service"):
+        label += " ("+op["service"]["unit"]+", "+("System" if op["service"]["scope"]=="system" else "Benutzer")+")"
     a,b = op["old"],op["target"]
     # Restoration intentionally does not recreate a failed OneDrive service.
     if restore:
@@ -107,7 +109,7 @@ def onedrive_local(info, base=None):
         # Custom paths cannot be inferred safely from arbitrary wrappers.
         if "--confdir" in raw or "--auth-files-dir" in raw or "onedrive@" in raw:
             return {"status":"Einrichtung nicht zuverlässig prüfbar (abweichender Dienst)", "known":False, "account":"Nicht lokal verifiziert"}
-        base=Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config"))/"onedrive"
+        base=(Path.home()/".config" if info.get("scope")=="system" else Path(os.environ.get("XDG_CONFIG_HOME",Path.home()/".config")))/"onedrive"
     else:
         base=Path(base)
     try:

@@ -190,11 +190,11 @@ class Window(Gtk.Window):
         return "\n".join(lines)
     def activate(self):
         name,p = self.current(),self.profile()
-        if self.dialog("MV-Modus aktivieren?", "Die gespeicherten Profileinstellungen werden jetzt angewendet.", True):
+        if self.dialog("MV-Modus aktivieren?", "Die gespeicherten Profileinstellungen werden jetzt angewendet. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("MV-Modus aktivieren", lambda:self.journal.activate(name,p),
                       lambda d:self.result.set_text(self.journal_text(d)))
     def restore(self):
-        if self.dialog("Normalbetrieb wiederherstellen?", "Die gesicherten Einstellungen werden wieder eingestellt.", True):
+        if self.dialog("Normalbetrieb wiederherstellen?", "Die gesicherten Einstellungen werden wieder eingestellt. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("Wiederherstellung", self.journal.restore,
                       lambda d:self.result.set_text(self.journal_text(d)))
     def preview(self):
@@ -221,8 +221,9 @@ class Window(Gtk.Window):
         self.selector.connect("changed", lambda *_:self.load_profile())
         self.section(box, "OneDrive · unabhängige Dienststeuerung")
         self.one_label = self.line(box,"–")
+        self.one_unit_label = self.line(box,"Dienstvariante wird erkannt …")
         self.one_account = self.line(box,"Kontoinformationen werden gelesen …")
-        self.line(box,"Ein Start kann eine Microsoft-Anmeldung öffnen, wenn kein gültiges Konto eingerichtet ist.")
+        self.line(box,"Ein Start kann eine Microsoft-Anmeldung öffnen. Ein Systemdienst kann eine Administratorfreigabe erfordern.")
         r = self.row(box)
         for label,action in (("Starten","start"),("Stoppen","stop"),("Neustarten","restart")):
             self.button(label, lambda a=action:self.one(a),r)
@@ -237,26 +238,41 @@ class Window(Gtk.Window):
         self.profiles[self.current()]=p
         core.save_profiles(self.profiles)
         self.message.set_text("Systemeinstellungen gespeichert.")
+    def one_selected(self):
+        state=self.journal.state()
+        if state:
+            op=next((x for x in state["ops"] if x.get("kind")=="onedrive"),None)
+            if op is not None:
+                return core.one_status(core.one_op_service(op))
+            raise RuntimeError("In der aktuellen MV-Sitzung wurde kein OneDrive-Dienst gesichert. Erst Normalbetrieb wiederherstellen.")
+        return core.one_status()
     def one(self, action):
+        try:
+            info=self.one_selected()
+            service=core.one_service(info)
+            local=diag.onedrive_local(info)
+        except Exception as e:
+            self.dialog("OneDrive nicht verfügbar",str(e))
+            return
+        scope="Systemdienst" if service["scope"]=="system" else "Benutzerdienst"
+        extra=f"\nDienst: {service['unit']} ({scope})"
+        if service["scope"]=="system":
+            extra+="\nLinux Mint kann eine Administratorfreigabe verlangen."
         if action in ("start","restart","enable"):
-            try:
-                info=core.one_status()
-                local=diag.onedrive_local(info)
-            except Exception as e:
-                self.dialog("OneDrive nicht verfügbar",str(e))
-                return
             if not local["known"]:
-                if not self.dialog("OneDrive-Konto nicht verifiziert",
-                    local["status"]+"\nEin Start bzw. Autostart kann zur Microsoft-Anmeldung führen. Nur fortfahren, wenn du das erwartete Konto kennst.",True):
-                    return
-            elif not self.dialog("OneDrive "+{"start":"starten","restart":"neu starten","enable":"Autostart aktivieren"}[action]+"?",
-                                 "Konto: "+local["account"]+"\nDie Gültigkeit der Anmeldung wurde nicht geprüft.",True):
+                text=local["status"]+"\nEin Start bzw. Autostart kann zur Microsoft-Anmeldung führen. Nur fortfahren, wenn du das erwartete Konto kennst."
+            else:
+                text="Konto: "+local["account"]+"\nDie Gültigkeit der Anmeldung wurde nicht geprüft."
+            if not self.dialog("OneDrive "+{"start":"starten","restart":"neu starten","enable":"Autostart aktivieren"}[action]+"?",text+extra,True):
                 return
-        self.task("OneDrive "+action,lambda:core.one_action(action))
+        elif service["scope"]=="system":
+            if not self.dialog("OneDrive "+{"stop":"stoppen","disable":"Autostart deaktivieren"}[action]+"?",extra,True):
+                return
+        self.task("OneDrive "+action,lambda:core.one_action(action,service))
     def one_log(self):
         def fetch():
-            p=core.run("journalctl","--user","-u",core.UNIT,"-n","80","--no-pager",check=False)
-            info=core.one_status()
+            info=self.one_selected()
+            p=core.run("journalctl",*core.one_journal_args(info),"-u",info["unit"],"-n","80","--no-pager",check=False)
             info.pop("ExecStart",None)
             # Avoid displaying authorization URLs and token-bearing lines.
             import re
@@ -596,7 +612,7 @@ class Window(Gtk.Window):
         self.one_polling=True
         def fetch():
             try:
-                info=core.one_status()
+                info=self.one_selected()
                 local=diag.onedrive_local(info)
                 active=info.get("ActiveState","?")
                 s=f"Dienst: {diag.STATUSES.get(active,active)} · Autostart: {diag.STATUSES.get(info.get('UnitFileState'), info.get('UnitFileState','?'))}"
@@ -607,13 +623,17 @@ class Window(Gtk.Window):
                         s+=f" · CPU {p[0]} % · RAM {int(p[1])//1024} MiB"
                 color="#238348" if active=="active" else "#BA3030" if active=="failed" else "#555555"
                 account=local["status"]+"\nMicrosoft-Konto: "+local["account"]
+                unit=("Benutzerdienst" if info["scope"]=="user" else "Systemdienst")+": "+info["unit"]
+                if info.get("OtherUnitFileState") in ("masked","masked-runtime"):
+                    unit+=" · Andere Dienstvariante maskiert (unverändert)"
             except Exception as e:
-                s=str(e); color="#BD7210"; account="Einrichtung nicht prüfbar."
-            GLib.idle_add(finish,s,color,account)
-        def finish(s,color,account):
+                s=str(e); color="#BD7210"; account="Einrichtung nicht prüfbar."; unit=""
+            GLib.idle_add(finish,s,color,account,unit)
+        def finish(s,color,account,unit):
             self.one_polling=False
             self.colored(self.one_label,s,color)
             self.one_account.set_text(account)
+            self.one_unit_label.set_text(unit)
             return False
         threading.Thread(target=fetch,daemon=True).start()
 def main():

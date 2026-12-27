@@ -3,6 +3,7 @@ import contextlib
 import fcntl
 import json
 import os
+import pwd
 from pathlib import Path
 import re
 import shutil
@@ -76,19 +77,103 @@ def profiles():
 def save_profiles(value):
     atomic(ROOT/"profiles.json", value)
 
-def one_status():
-    p = run("systemctl", "--user", "show", UNIT,
-            "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecStart", check=False, timeout=3)
-    info = dict(l.split("=", 1) for l in p.stdout.splitlines() if "=" in l)
-    if p.returncode or info.get("LoadState") != "loaded":
-        raise RuntimeError("OneDrive-Benutzerdienst nicht verfügbar. " + p.stderr.strip())
-    return info
+def current_username():
+    return pwd.getpwuid(os.getuid()).pw_name
 
-def one_action(action):
-    if action not in ("start", "stop", "restart", "enable", "disable"):
+def one_system_unit():
+    user=current_username()
+    if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*",user):
+        raise RuntimeError("Systemdienst für diesen Benutzernamen nicht unterstützt")
+    return "onedrive@"+user+".service"
+
+def one_service(info):
+    return {"scope":info["scope"],"unit":info["unit"]}
+
+def one_op_service(op):
+    # Journals from 0.1.1 targeted exactly the user service, never a system instance.
+    return op.get("service",{"scope":"user","unit":UNIT})
+
+def one_args(service):
+    scope,unit=service["scope"],service["unit"]
+    if scope=="user" and unit==UNIT:
+        return ["--user"]
+    if scope=="system" and unit==one_system_unit():
+        return ["--system"]
+    raise RuntimeError("Nicht unterstützter oder fremder OneDrive-Dienst")
+
+def one_probe(service):
+    args=one_args(service)
+    try:
+        p=run("systemctl",*args,"show",service["unit"],
+              "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecStart,User",
+              check=False,timeout=4)
+        info=dict(l.split("=",1) for l in p.stdout.splitlines() if "=" in l)
+        info.update(service)
+        if p.returncode:
+            info["error"]=p.stderr.strip() or "systemctl-Abfrage fehlgeschlagen"
+        if service["scope"]=="system" and info.get("LoadState")=="loaded" and info.get("User")!=current_username():
+            info["error"]="Dienst läuft nicht unter dem angemeldeten Benutzer"
+        return info
+    except Exception as e:
+        return {**service,"error":str(e)}
+
+def one_usable(info):
+    return info.get("LoadState")=="loaded" and info.get("UnitFileState") not in ("masked","masked-runtime") and not info.get("error")
+
+def one_status(service=None):
+    if service is not None:
+        info=one_probe(service)
+        if not one_usable(info):
+            raise RuntimeError(f"OneDrive-Dienst {service['unit']} ({service['scope']}) nicht verfügbar: "+
+                               (info.get("error") or info.get("LoadState") or "unbekannt"))
+        return info
+    user=one_probe({"scope":"user","unit":UNIT})
+    system=one_probe({"scope":"system","unit":one_system_unit()})
+    available=[i for i in (user,system) if one_usable(i)]
+    running_states=("active","activating","reloading","deactivating")
+    if any(i.get("ActiveState") in running_states and not one_usable(i) for i in (user,system)):
+        raise RuntimeError("Ein nicht sicher steuerbarer OneDrive-Dienst läuft. Bitte Dienstkonfiguration prüfen.")
+    running=[i for i in available if i.get("ActiveState") in ("active","activating","reloading","deactivating")]
+    if len(running)>1:
+        raise RuntimeError("Zwei OneDrive-Dienste laufen gleichzeitig. Bitte zuerst die Dienstkonfiguration prüfen.")
+    if running:
+        selected=running[0]
+    elif available:
+        enabled=[i for i in available if i.get("UnitFileState") in ("enabled","enabled-runtime")]
+        if len(enabled)>1:
+            raise RuntimeError("Zwei OneDrive-Autostarts erkannt. Bitte zuerst die Dienstkonfiguration prüfen.")
+        selected=(enabled or available)[0]
+    else:
+        raise RuntimeError("Kein steuerbarer OneDrive-Dienst: Benutzer "+
+                           user.get("LoadState",user.get("error","unbekannt"))+
+                           "; System "+system.get("LoadState",system.get("error","unbekannt")))
+    other=system if selected["scope"]=="user" else user
+    return {**selected,"OtherScope":other["scope"],"OtherLoadState":other.get("LoadState","unbekannt"),
+            "OtherUnitFileState":other.get("UnitFileState","unbekannt")}
+
+def one_action(action,service=None):
+    if action not in ("start","stop","restart","enable","disable"):
         raise ValueError("Unzulässige Dienstaktion")
-    one_status()
-    run("systemctl", "--user", action, UNIT, timeout=60)
+    info=one_status(service)
+    service=one_service(info)
+    # Never run two instances or enable a competing automatic start. Never unmask.
+    if action in ("start","restart","enable"):
+        other={"scope":"system","unit":one_system_unit()} if service["scope"]=="user" else {"scope":"user","unit":UNIT}
+        other_info=one_probe(other)
+        if (other_info.get("ActiveState") in ("active","activating","reloading","deactivating")
+             or other_info.get("UnitFileState") in ("enabled","enabled-runtime")):
+            raise RuntimeError("Ein anderer OneDrive-Dienst läuft oder startet automatisch. Bitte zuerst Konflikt beheben.")
+    try:
+        run("systemctl",*one_args(service),action,service["unit"],timeout=120)
+    except Exception as e:
+        if service["scope"]=="system":
+            raise RuntimeError(f"Systemdienst-Aktion fehlgeschlagen (Administratorfreigabe ggf. erforderlich): {e}") from e
+        raise
+
+def one_journal_args(info):
+    service=one_service(info)
+    one_args(service)
+    return ["--user"] if service["scope"]=="user" else ["--system"]
 
 def audio_devices(kind):
     if kind not in ("sink", "source"):
@@ -119,7 +204,7 @@ def get(op):
     if kind == "gsettings":
         return run("gsettings", "get", op["schema"], op["key"]).stdout.strip()
     if kind == "onedrive":
-        status = one_status()["ActiveState"]
+        status = one_status(one_op_service(op))["ActiveState"]
         if status not in ("active", "inactive", "failed"):
             raise RuntimeError("OneDrive im Übergangszustand: "+status)
         return status
@@ -134,7 +219,7 @@ def set_value(op, value):
     if kind == "gsettings":
         run("gsettings", "set", op["schema"], op["key"], value)
     elif kind == "onedrive":
-        one_action("start" if value == "active" else "stop")
+        one_action("start" if value == "active" else "stop",one_op_service(op))
     elif kind == "audio":
         if value not in audio_devices(op["device"]):
             raise RuntimeError("Audiogerät nicht verfügbar: "+value)
@@ -175,7 +260,11 @@ def plan(profile):
         if profile.get(group):
             for schema, key, target in settings:
                 add({"kind": "gsettings", "schema": schema, "key": key, "label": key}, target)
-    add({"kind": "onedrive", "label": "OneDrive"}, "inactive" if profile.get("onedrive") else None)
+    try:
+        selected=one_service(one_status())
+        add({"kind":"onedrive","label":"OneDrive","service":selected}, "inactive" if profile.get("onedrive") else None)
+    except Exception as e:
+        skipped.append("OneDrive: "+str(e))
     for kind in ("sink", "source"):
         add({"kind": "audio", "device": kind, "label": "Audio "+kind}, profile.get(kind) or None)
     return ops, skipped

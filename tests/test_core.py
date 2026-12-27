@@ -54,7 +54,7 @@ class JournalTest(unittest.TestCase):
         with patch.object(core,"plan",return_value=(self.ops,[])),patch.object(core,"set_value",side_effect=set_value):
             self.journal.activate("Hybrid",{})
     def test_optional_one_audio_capture(self):
-        with patch.object(core,"get",side_effect=lambda o:"active" if o["kind"]=="onedrive" else "device"),patch.object(core,"audio_devices",return_value=["device"]):
+        with patch.object(core,"one_status",return_value={"unit":core.UNIT,"scope":"user"}),patch.object(core,"get",side_effect=lambda o:"active" if o["kind"]=="onedrive" else "device"),patch.object(core,"audio_devices",return_value=["device"]):
             ops,skipped=core.plan(dict.fromkeys(core.GROUPS,False))
             self.assertEqual(len(ops),3)
             self.assertEqual(skipped,[])

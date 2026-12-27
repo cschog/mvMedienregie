@@ -1,4 +1,4 @@
-# MV Medienregie 0.1.1
+# MV Medienregie 0.1.2
 
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
@@ -8,7 +8,7 @@ Python 3 und GTK 3, nativ, ohne Online-Dienst.
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
 
     cd ~/Downloads
-    sudo apt install ./mv-medienregie_0.1.1_all.deb
+    sudo apt install ./mv-medienregie_0.1.2_all.deb
 
 Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 
@@ -18,7 +18,21 @@ Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betr
 Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
 OBS ist bewusst nicht enthalten.
 
-## Änderungen gegenüber 0.1.0
+## Änderungen in 0.1.2
+
+- Automatische Erkennung von OneDrive als Benutzerdienst (`onedrive.service`) oder
+  Systemdienst des angemeldeten Benutzers (`onedrive@BENUTZER.service`).
+- Der maskierte Benutzerdienst bleibt maskiert. Kein unaufgefordertes Starten oder Aktivieren.
+- Dienstvariante im Fenster sichtbar; Status, Start/Stopp, Autostart und lesbare
+  Journalprotokolle beziehen sich auf dieselbe Dienstinstanz.
+- Systemweite Aktionen verwenden systemctl mit systemd/PolicyKit-Freigabe
+  (die Desktop-Authentifizierung und Berechtigungen müssen vor Ort geprüft werden).
+- Der MV-Modus speichert die genaue Dienstinstanz. Alte Journale aus 0.1.1
+  werden ausschließlich für den damaligen Benutzerdienst wiederhergestellt.
+- Bei konkurrierenden aktiven Diensten oder doppeltem Autostart wird die automatische
+  Steuerung abgelehnt. Keine eigenmächtige Reparatur der Dienstkonfiguration.
+
+## Änderungen gegenüber 0.1.0 (Version 0.1.1)
 
 - Verständliche deutschsprachige Status- und Einstellungsnamen, korrekte Änderungsrichtung
   bei der Wiederherstellung und unmittelbar sichtbares Sicherungsjournal beim App-Neustart.
@@ -69,6 +83,8 @@ OBS ist bewusst nicht enthalten.
   erneut versuchen. Eine neue Sitzung überschreibt niemals eine offene Sicherung.
 - Die App ändert weder OneDrive-Kontodaten noch löscht sie Dateien. Start/Stopp und
   Autostart sind separate Aktionen; eine manuelle Autostart-Änderung bleibt bestehen.
+  Der Systemdienst wird nur für den angemeldeten Benutzer gesteuert, nicht für andere Konten.
+  Bei fehlender PolicyKit-Freigabe bleibt eine offene Wiederherstellung erhalten.
   Ein ursprünglich fehlgeschlagener Dienst wird nicht absichtlich wieder in einen
   Fehlerzustand gebracht; er bleibt gestoppt.
 - Der Einrichtungsindikator prüft ausschließlich, ob eine nichtleere lokale Token-Datei
