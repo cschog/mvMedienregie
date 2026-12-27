@@ -46,7 +46,7 @@ class Window(Gtk.Window):
         try:
             initial=self.journal.state()
             if initial:
-                self.result.set_text(self.journal_text(initial))
+                self.render_journal(initial)
                 if initial["profile"] in self.profiles:
                     self.selector.set_active(list(self.profiles).index(initial["profile"]))
         except Exception as e:
@@ -112,10 +112,11 @@ class Window(Gtk.Window):
         result = d.run()
         d.destroy()
         return result == Gtk.ResponseType.OK
-    def task(self, label, fn, done=None):
+    def task(self, label, fn, done=None, failed=None):
         if self.busy:
             return
         self.busy = True
+        self.audio_revision = getattr(self,"audio_revision",0)+1
         self.tabs.set_sensitive(False)
         self.message.set_text(label+" …")
         def worker():
@@ -129,6 +130,7 @@ class Window(Gtk.Window):
             self.tabs.set_sensitive(True)
             self.message.set_text(error or label+" abgeschlossen.")
             if error:
+                if failed: failed()
                 self.dialog("Vorgang fehlgeschlagen", error)
             elif done:
                 done(result)
@@ -151,6 +153,10 @@ class Window(Gtk.Window):
         self.preview_btn=self.button("Änderungen prüfen", self.preview, box)
         self.line(box, "Eine aktive Sitzung bleibt über App-Absturz und Neustart hinweg gespeichert. Nicht verfügbare Einstellungen werden gemeldet.")
         self.result = self.logbox(box)
+        self.result.create_tag("changed",foreground="#238348",weight=700)
+        self.result.create_tag("unchanged",foreground="#888888")
+        self.result.create_tag("problem",foreground="#BD7210",weight=700)
+        self.result.create_tag("heading",weight=700)
         self.section(box, "Systemlast und Temperatur")
         self.health = self.line(box, "–")
         self.button("Temperatursensoren prüfen", self.temperature_details, box)
@@ -175,39 +181,46 @@ class Window(Gtk.Window):
             core.save_profiles(self.profiles)
             self.selector.append_text(name)
             self.selector.set_active(len(self.profiles)-1)
-    def journal_text(self,data):
+    def render_journal(self,data):
+        self.result.set_text("")
+        def line(text,tag):
+            self.result.insert_with_tags_by_name(self.result.get_end_iter(),text+"\n",tag)
         if not data:
-            return "Keine offene Wiederherstellung."
-        status=diag.STATUSES.get(data["status"],data["status"])
-        lines=[f"Profil: {data['profile']} · {status}",""]
-        for op in data["ops"]:
-            restored=op["status"]=="restored"
-            label=diag.STATUSES.get(op["status"],op["status"])
-            lines.append(f"{diag.op_text(op,restored)}  [{label}]")
-            if op.get("error"):
-                lines.append("    "+op["error"])
-        lines.extend("Nicht verfügbar: "+s for s in data.get("skipped",[]))
-        return "\n".join(lines)
+            line("Keine offene Wiederherstellung.","heading")
+            return
+        ops=data["ops"]
+        changes=sum(o["old"]!=o["target"] for o in ops)
+        status=diag.STATUSES.get(data.get("status"),data.get("status"))
+        heading=f"Profil: {data['profile']} · {status}\n" if status else ""
+        line(heading+f"{changes} {'geplante Änderungen' if not status else 'Änderungen vorgesehen'} · {len(ops)} gesicherte Einstellungen","heading")
+        for changed in (True,False):
+            group=[op for op in ops if (op["old"]!=op["target"])==changed]
+            if not group: continue
+            line("\n"+("Änderungen" if changed else "Unveränderte Einstellungen"),"heading")
+            for op in group:
+                label=diag.STATUSES.get(op["status"],op["status"]) if status else ""
+                tag="problem" if op.get("error") else "changed" if changed else "unchanged"
+                line(diag.op_text(op,op["status"]=="restored")+("  ["+label+"]" if label else ""),tag)
+                if op.get("error"): line("    "+op["error"],"problem")
+        for item in data.get("skipped",[]): line("Nicht verfügbar: "+item,"problem")
     def activate(self):
         name,p = self.current(),self.profile()
         if self.dialog("MV-Modus aktivieren?", "Die gespeicherten Profileinstellungen werden jetzt angewendet. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("MV-Modus aktivieren", lambda:self.journal.activate(name,p),
-                      lambda d:self.result.set_text(self.journal_text(d)))
+                      self.render_journal)
     def restore(self):
         if self.dialog("Normalbetrieb wiederherstellen?", "Die gesicherten Einstellungen werden wieder eingestellt. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("Wiederherstellung", self.journal.restore,
-                      lambda d:self.result.set_text(self.journal_text(d)))
+                      self.render_journal)
     def preview(self):
         existing=self.journal.state()
         if existing:
-            self.result.set_text(self.journal_text(existing))
+            self.render_journal(existing)
             return
         p=self.profile()
         def render(data):
             ops,skipped=data
-            changes=sum(op["old"]!=op["target"] for op in ops)
-            self.result.set_text(f"{changes} geplante Änderungen · {len(ops)} gesicherte Einstellungen\n\n"+
-                "\n".join([diag.op_text(op) for op in ops]+["Nicht verfügbar: "+item for item in skipped]))
+            self.render_journal({"profile":self.current(),"ops":ops,"skipped":skipped})
         self.task("Prüfe Profil",lambda:core.plan(p),render)
     def system(self):
         box = self.page("System / OneDrive")
@@ -230,6 +243,19 @@ class Window(Gtk.Window):
         r = self.row(box)
         self.button("Autostart aktivieren", lambda:self.one("enable"),r)
         self.button("Autostart deaktivieren", lambda:self.one("disable"),r)
+        self.section(box,"OneDrive · CPU-Begrenzung")
+        self.quota_label=self.line(box,"Wirksames CPU-Limit wird gelesen …")
+        r=self.row(box)
+        self.quota=Gtk.SpinButton.new_with_range(25,400,25)
+        self.quota.set_value(100)
+        r.pack_start(self.quota,False,False,0)
+        r.pack_start(Gtk.Label(label="% (100 % = ein logischer CPU-Kern)"),False,False,0)
+        self.quota_persistent=Gtk.CheckButton(label="Dauerhaft (auch nach Neustart)")
+        box.pack_start(self.quota_persistent,False,False,0)
+        r=self.row(box)
+        self.quota_apply=self.button("CPU-Limit einstellen",lambda:self.one_quota(False),r)
+        self.quota_remove=self.button("CPU-Limit aufheben",lambda:self.one_quota(True),r)
+        self.line(box,"Ohne Häkchen gilt die Änderung bis zum Neustart. Das Limit ist unabhängig vom MV-Profil.")
         self.button("Status / Protokoll", self.one_log, box)
         self.one_buffer = self.logbox(box)
     def save_flags(self):
@@ -269,6 +295,23 @@ class Window(Gtk.Window):
             if not self.dialog("OneDrive "+{"stop":"stoppen","disable":"Autostart deaktivieren"}[action]+"?",extra,True):
                 return
         self.task("OneDrive "+action,lambda:core.one_action(action,service))
+    def one_quota(self,remove):
+        if self.journal.state():
+            self.dialog("MV-Modus aktiv","Bitte zuerst zum Normalbetrieb zurückkehren.")
+            return
+        try:
+            service=core.one_service(self.one_selected())
+        except Exception as e:
+            self.dialog("OneDrive nicht verfügbar",str(e))
+            return
+        percent=None if remove else self.quota.get_value_as_int()
+        persistent=self.quota_persistent.get_active()
+        scope="dauerhaft" if persistent else "bis zum Neustart"
+        action="aufheben" if remove else f"auf {percent} % setzen"
+        if self.dialog("OneDrive-CPU-Limit "+action+"?",
+                       f"Dienst: {service['unit']} · {scope}.\nEine Administratorfreigabe kann erforderlich sein.",True):
+            self.task("CPU-Limit ändern",lambda:core.one_set_quota(service,percent,persistent),
+                      lambda actual:self.quota_label.set_text("Wirksames CPU-Limit: "+("Unbegrenzt" if actual is None else f"{actual:g} %")))
     def one_log(self):
         def fetch():
             info=self.one_selected()
@@ -296,7 +339,10 @@ class Window(Gtk.Window):
         self.button("Im Profil speichern",self.save_audio,r)
         self.section(box,"Lautstärke der aktuellen Standardgeräte")
         self.sliders={}
+        self.mute_buttons={}
         self.audio_state={}
+        self.audio_revision=0
+        self.bt_names={}
         for kind,label in (("sink","Lautsprecher"),("source","Mikrofon")):
             r=self.row(box)
             l=Gtk.Label(label=label,xalign=0)
@@ -310,12 +356,15 @@ class Window(Gtk.Window):
             self.sliders[kind]=scale
             r.pack_start(scale,True,True,0)
             self.button("Übernehmen",lambda k=kind:self.apply_volume(k),r)
+            self.mute_buttons[kind]=self.button("Stumm",lambda k=kind:self.apply_mute(k),r)
+            self.mute_buttons[kind].set_sensitive(False)
         r=self.row(box)
         self.button("Lautsprecher testen",self.test_speaker,r)
         self.button("Mikrofonpegel messen",self.test_mic,r)
         self.mic_meter=Gtk.ProgressBar(show_text=True)
         self.mic_meter.set_text("Mikrofontest nicht gestartet")
         box.pack_start(self.mic_meter,False,False,0)
+        self.mic_result=self.line(box,"Letzter Maximalpegel: –")
         self.line(box,"Mikrofonmessung läuft 4 Sekunden lokal; kein Mitschnitt wird gespeichert.")
         self.button("Tonauswahl von Linux Mint öffnen",lambda:self.launch(["cinnamon-settings","sound"]),box)
         self.section(box,"Bluetooth-Audiogeräte")
@@ -325,48 +374,67 @@ class Window(Gtk.Window):
         self.button("Gekoppelte Geräte aktualisieren",self.refresh_audio,r)
         self.bt_connect=self.button("Verbinden",lambda:self.bluetooth("connect"),r)
         self.bt_disconnect=self.button("Trennen",lambda:self.bluetooth("disconnect"),r)
+        self.bt_use=self.button("Verbinden und als Ausgabe wählen",lambda:self.bluetooth("connect",True),box)
+        self.bt_use.set_sensitive(False)
         self.bt_connect.set_sensitive(False)
         self.bt_disconnect.set_sensitive(False)
         self.bt.connect("changed",lambda *_:self.bluetooth_selection())
         self.bt_devices={}
         self.button("Neue Geräte koppeln (Linux Mint)",self.bt_settings,box)
-        self.line(box,"Bluetooth-Lautsprecher zuerst verbinden, dann Audioausgabe auswählen. Andere Bluetooth-Geräte werden hier nicht gesteuert.")
+        self.line(box,"Verbinden allein ändert nicht gezielt den Standardlautsprecher. Mit „Verbinden und als Ausgabe wählen“ wird er auch als Standard gesetzt. Das Profil wird erst durch Speichern geändert.")
     def fetch_audio(self):
         data={}
         for kind in ("sink","source"):
             try:
                 data[kind]=diag.audio_info(kind)
             except Exception as e:
-                data[kind]={"items":[],"default":"","description":"Nicht verfügbar: "+str(e),"volume":None}
+                data[kind]={"items":[],"default":"","description":"Nicht verfügbar: "+str(e),"volume":None,"muted":None,"port":""}
         data["bt"]=diag.paired_audio()
         return data
-    def fill_audio(self,data):
+    def fill_audio(self,data,passive=False,profile_selection=False):
         p=self.profile()
+        previous=self.audio_state
         self.audio_state={k:data[k] for k in ("sink","source")}
-        self.audio_current.set_text("Lautsprecher: "+data["sink"]["description"]+"\nMikrofon: "+data["source"]["description"])
-        for kind,c in (("sink",self.sink),("source",self.source)):
+        self.bt_names={addr:name for addr,name,connected in data["bt"]["audio"]}
+        labels=[]
+        for kind,c,title in (("sink",self.sink,"Lautsprecher"),("source",self.source,"Mikrofon")):
+            info=data[kind]
+            selected=c.get_active_id() if previous and not profile_selection else p.get(kind,"")
+            selected=selected if selected is not None else p.get(kind,"")
+            desc=info["description"]
+            if info.get("port"): desc+=" · "+info["port"]
+            if info.get("muted") is True: desc+=" · STUMM"
+            elif info.get("muted") is False: desc+=" · Ton aktiv"
+            labels.append(title+": "+desc)
+            items=info["items"]
             c.remove_all()
             c.append("","Nicht ändern")
-            for n,label in data[kind]["items"]:
-                c.append(n,label+(" · aktuell" if n==data[kind]["default"] else ""))
-            saved=p.get(kind,"")
-            if saved and saved not in [n for n,_ in data[kind]["items"]]:
-                c.append(saved,saved+" (nicht verbunden)")
-            c.set_active_id(saved)
-            volume=data[kind]["volume"]
+            for n,label in items:
+                c.append(n,label+(" · aktuell" if n==info["default"] else ""))
+            if selected:
+                try: selected=core.resolve_audio_device(kind,selected,[n for n,_ in items])
+                except RuntimeError:
+                    friendly=self.bt_names.get(core.bluetooth_mac(selected)) or (p.get(kind+"_label") if selected==p.get(kind) else None) or selected
+                    c.append(selected,friendly+" (nicht verfügbar)")
+            c.set_active_id(selected)
+            volume=info["volume"]
+            old=previous.get(kind,{})
+            edited=(passive and old.get("default")==info["default"] and old.get("volume") is not None
+                    and round(self.sliders[kind].get_value())!=min(100,old["volume"]))
             self.sliders[kind].set_sensitive(volume is not None)
-            if volume is not None:
+            if volume is not None and not edited:
                 self.sliders[kind].set_value(min(100,volume))
+            mute=info.get("muted")
+            self.mute_buttons[kind].set_sensitive(mute is not None)
+            self.mute_buttons[kind].set_label("Ton einschalten" if mute else "Stumm")
+        self.audio_current.set_text("\n".join(labels))
         previously=self.bt.get_active_id()
         self.bt.remove_all()
         self.bt_devices={addr:connected for addr,name,connected in data["bt"]["audio"]}
         for addr,name,connected in data["bt"]["audio"]:
             self.bt.append(addr,name+" · "+("Verbunden" if connected else "Getrennt"))
         if self.bt_devices:
-            if previously not in self.bt_devices:
-                self.bt.set_active(0)
-            else:
-                self.bt.set_active_id(previously)
+            self.bt.set_active_id(previously) if previously in self.bt_devices else self.bt.set_active(0)
         self.bt_status.set_text(data["bt"]["error"] or f"{len(self.bt_devices)} Audio- / {data['bt']['other']} sonstige gekoppelte Geräte (ausgeblendet)")
         self.bluetooth_selection()
     def bluetooth_selection(self):
@@ -375,6 +443,7 @@ class Window(Gtk.Window):
             connected=self.bt_devices.get(addr)
             self.bt_connect.set_sensitive(connected is False)
             self.bt_disconnect.set_sensitive(connected is True)
+            self.bt_use.set_sensitive(connected is not None)
     def refresh_audio(self):
         self.task("Audiogeräte erkennen",self.fetch_audio,self.fill_audio)
     def apply_audio(self):
@@ -387,7 +456,11 @@ class Window(Gtk.Window):
         self.task("Standardgeräte einstellen",apply,self.fill_audio)
     def save_audio(self):
         p=self.profile()
-        p.update({"sink":self.sink.get_active_id() or "", "source":self.source.get_active_id() or ""})
+        for kind,c in (("sink",self.sink),("source",self.source)):
+            value=c.get_active_id() or ""
+            label=dict(self.audio_state.get(kind,{}).get("items",[])).get(value) or self.bt_names.get(core.bluetooth_mac(value))
+            p[kind+"_label"]=label or (p.get(kind+"_label","") if value and value==p.get(kind) else "")
+            p[kind]=value
         self.profiles[self.current()]=p
         core.save_profiles(self.profiles)
         self.message.set_text("Audioprofil gespeichert.")
@@ -404,12 +477,27 @@ class Window(Gtk.Window):
             self.journal.change_volume(kind,name,percent)
             return self.fetch_audio()
         self.task("Lautstärke einstellen",apply,self.fill_audio)
+    def apply_mute(self,kind):
+        info=self.audio_state.get(kind,{})
+        name=info.get("default")
+        muted=info.get("muted")
+        if not name or muted is None: return
+        def apply():
+            if core.get({"kind":"audio","device":kind})!=name:
+                raise RuntimeError("Das Standardgerät hat sich geändert. Bitte aktualisieren.")
+            self.journal.change_mute(kind,name,not muted)
+            return self.fetch_audio()
+        self.task("Stummschaltung ändern",apply,self.fill_audio)
     def test_speaker(self):
-        if self.dialog("Lautsprechertest","Ein kurzer, leiser Testton wird auf dem aktuellen Standardlautsprecher abgespielt.",True):
+        if self.audio_state.get("sink",{}).get("muted") is True:
+            self.dialog("Lautsprecher ist stumm","Bitte zuerst „Ton einschalten“ wählen.")
+            return
+        if self.dialog("Lautsprechertest","Ein kurzer Testton wird auf dem aktuellen Standardlautsprecher abgespielt. Zuvor eine angenehme Lautstärke einstellen.",True):
             self.task("Lautsprechertest",lambda:audio_test.speaker_test(core.get({"kind":"audio","device":"sink"})))
     def test_mic(self):
         self.mic_meter.set_fraction(0)
         self.mic_meter.set_text("Bitte sprechen …")
+        self.mic_result.set_text("Letzter Maximalpegel: Messung läuft")
         def update(peak):
             self.mic_meter.set_fraction(min(1,peak))
             self.mic_meter.set_text(f"Momentan: {peak*100:.0f} %")
@@ -417,20 +505,35 @@ class Window(Gtk.Window):
         def do():
             return audio_test.mic_test(core.get({"kind":"audio","device":"source"}),lambda peak:GLib.idle_add(update,peak))
         def done(peak):
-            self.mic_meter.set_fraction(min(1,peak))
-            self.mic_meter.set_text(f"Maximalpegel: {peak*100:.0f} %")
-        self.task("Mikrofon messen",do,done)
-    def bluetooth(self,action):
+            self.mic_meter.set_fraction(0)
+            self.mic_meter.set_text("Messung beendet")
+            self.mic_result.set_text(f"Maximalpegel: {peak*100:.0f} %"+(" · Übersteuerung möglich: Mikrofonpegel reduzieren" if peak>=.99 else ""))
+        def failed():
+            self.mic_meter.set_fraction(0)
+            self.mic_meter.set_text("Messung fehlgeschlagen")
+            self.mic_result.set_text("Letzter Maximalpegel: –")
+        self.task("Mikrofon messen",do,done,failed)
+    def bluetooth(self,action,make_default=False):
         addr=self.bt.get_active_id()
         if not addr or addr not in self.bt_devices:
             self.dialog("Kein Audiogerät ausgewählt","Bitte gekoppelte Audiogeräte laden.")
             return
         def do():
-            if not diag.bt_info(addr)["audio"]:
+            info=diag.bt_info(addr)
+            if not info["audio"]:
                 raise RuntimeError("Kein bestätigtes Audio-Bluetooth-Gerät")
-            core.run("bluetoothctl",action,addr,timeout=35)
+            if action!="connect" or not info["connected"]:
+                core.run("bluetoothctl",action,addr,timeout=35)
+            if action=="connect":
+                device=core.wait_for_bt_sink(addr)
+                if make_default:
+                    core.set_value({"kind":"audio","device":"sink"},device)
             return self.fetch_audio()
-        self.task("Bluetooth "+action,do,self.fill_audio)
+        def done(data):
+            self.fill_audio(data)
+            if make_default:
+                self.sink.set_active_id(data["sink"]["default"])
+        self.task("Bluetooth "+action,do,done)
     def bt_settings(self):
         if shutil.which("blueman-manager"):
             self.launch(["blueman-manager"])
@@ -440,7 +543,7 @@ class Window(Gtk.Window):
         box=self.page("Medienregie")
         self.line(box,"Lokale Medienregie-Konfiguration",True)
         self.entries={}
-        for key,label in (("atem","ATEM-Adresse"),("companion_port","Companion-Port"),("companion","Companion-Startbefehl"),("teams","Teams-Startbefehl"),("saal","Saalton-Skript")):
+        for key,label in (("atem","ATEM-Adresse"),("companion_port","Companion-Port"),("companion_media_button","ATEM-Löschtaste"),("companion","Companion-Startbefehl"),("teams","Teams-Startbefehl"),("saal","Saalton-Skript")):
             self.entries[key]=self.entry(box,label)
         self.button("Konfiguration im Profil speichern",self.save_media,box)
         r=self.row(box)
@@ -452,6 +555,10 @@ class Window(Gtk.Window):
         r=self.row(box)
         self.button("Beamer / Anzeige konfigurieren",lambda:self.launch(["cinnamon-settings","display"]),r)
         self.button("Netzwerkverbindungen prüfen",self.media_check,box)
+        self.section(box,"ATEM-Medienpool")
+        self.line(box,"Optionale dedizierte Companion-Taste: Seite/Zeile/Spalte (z. B. 2/0/0). Die gewünschte Löschaktion muss im installierten ATEM-Modul verfügbar und in Companion eingerichtet sein.")
+        self.media_clear_btn=self.button("ATEM-Medienpool löschen (Companion)",self.media_clear,box,"destructive-action")
+        self.line(box,"Nur im Normalbetrieb, nach Bestätigung. Es werden keine Medien automatisch gelöscht.")
         self.media_buffer=self.logbox(box)
         self.load_profile()
     def load_profile(self):
@@ -464,8 +571,11 @@ class Window(Gtk.Window):
         if hasattr(self,"sink"):
             for k,c in (("sink",self.sink),("source",self.source)):
                 val=p[k]
+                if val:
+                    try: val=core.resolve_audio_device(k,val,[n for n,_ in self.audio_state.get(k,{}).get("items",[])])
+                    except RuntimeError: pass
                 if not c.set_active_id(val):
-                    c.append(val,val or "Nicht ändern")
+                    c.append(val,(p.get(k+"_label") or val)+" (nicht verfügbar)" if val else "Nicht ändern")
                     c.set_active_id(val)
     def save_media(self):
         p=self.profile()
@@ -474,6 +584,8 @@ class Window(Gtk.Window):
             values["companion_port"]=int(values["companion_port"])
             if not 1<=values["companion_port"]<=65535:
                 raise ValueError("Port muss zwischen 1 und 65535 liegen.")
+            if values["companion_media_button"]:
+                core.companion_button_location(values["companion_media_button"])
             for k in ("teams","companion"):
                 shlex.split(values[k])
             p.update(values)
@@ -482,6 +594,24 @@ class Window(Gtk.Window):
             self.message.set_text("Medienregie-Profil gespeichert.")
         except Exception as e:
             self.dialog("Ungültige Konfiguration",str(e))
+    def media_clear(self):
+        if self.journal.state():
+            self.dialog("MV-Modus aktiv","Das Löschen ist nur im Normalbetrieb möglich.")
+            return
+        p=self.profile()
+        location=p["companion_media_button"]
+        if not location:
+            self.dialog("Companion-Taste fehlt","Bitte dedizierte ATEM-Löschtaste in Companion einrichten, hier Seite/Zeile/Spalte eintragen und Profil speichern.")
+            return
+        try:
+            core.companion_button_location(location)
+        except ValueError as e:
+            self.dialog("Ungültige Taste",str(e))
+            return
+        if self.dialog("ATEM-Medien wirklich löschen?",
+                       f"Die gespeicherte Companion-Taste {location} wird ausgelöst. Alle dort konfigurierten Löschaktionen sind möglich. Die Löschung ist nicht rückgängig zu machen. Bitte Taste, ATEM-Verbindung und gesicherte Medien vorher kontrollieren.",True):
+            self.task("ATEM-Löschtaste auslösen",lambda:core.companion_press(p["companion_port"],location),
+                      lambda msg:(self.media_buffer.set_text(msg),self.dialog("Companion-Tastendruck",msg)))
     def launch(self,args):
         try:
             subprocess.Popen(args,start_new_session=True)
@@ -571,6 +701,19 @@ class Window(Gtk.Window):
     def tick(self):
         if not self.busy:
             self.update_status()
+            if self.tabs.get_current_page()==2 and not getattr(self,"audio_polling",False) and not any(c.get_property("popup-shown") for c in (self.sink,self.source,self.bt)):
+                self.audio_polling=True
+                revision=self.audio_revision
+                def fetch():
+                    try: data=self.fetch_audio()
+                    except Exception: data=None
+                    GLib.idle_add(finish,data)
+                def finish(data):
+                    self.audio_polling=False
+                    if data is not None and not self.busy and self.audio_revision==revision and self.tabs.get_current_page()==2 and not any(c.get_property("popup-shown") for c in (self.sink,self.source,self.bt)):
+                        self.fill_audio(data,passive=True)
+                    return False
+                threading.Thread(target=fetch,daemon=True).start()
         return True
     def temperature_details(self):
         readings=diag.temperatures()
@@ -590,10 +733,14 @@ class Window(Gtk.Window):
             self.selector.set_sensitive(not data)
             self.clone_btn.set_sensitive(not data)
             self.preview_btn.set_label("Gesicherte Einstellungen anzeigen" if data else "Änderungen prüfen")
+            for button in (self.quota_apply,self.quota_remove,self.media_clear_btn):
+                button.set_sensitive(not data)
         except Exception as e:
             self.colored(self.status,"Sicherung nicht lesbar: "+str(e),"#BA3030")
             self.activate_btn.set_sensitive(False)
             self.restore_btn.set_sensitive(False)
+            for button in (self.quota_apply,self.quota_remove,self.media_clear_btn):
+                button.set_sensitive(False)
         try:
             sample=diag.cpu_sample()
             percent=diag.cpu_percent(getattr(self,"cpu_sample",None),sample)
@@ -618,22 +765,36 @@ class Window(Gtk.Window):
                 s=f"Dienst: {diag.STATUSES.get(active,active)} · Autostart: {diag.STATUSES.get(info.get('UnitFileState'), info.get('UnitFileState','?'))}"
                 pid=info.get("MainPID","0")
                 if pid.isdigit() and int(pid)>0:
-                    p=core.run("ps","-p",pid,"-o","%cpu=,rss=",check=False).stdout.strip().split()
-                    if len(p)==2:
-                        s+=f" · CPU {p[0]} % · RAM {int(p[1])//1024} MiB"
+                    try:
+                        sample=diag.process_sample(pid)
+                        cpu=diag.process_cpu_percent(getattr(self,"one_cpu_sample",None),sample)
+                        self.one_cpu_sample=sample
+                        rss=core.run("ps","-p",pid,"-o","rss=",check=False).stdout.strip()
+                        s+=" · CPU "+(f"{cpu:.0f} %" if cpu is not None else "Messung läuft")
+                        if rss.isdigit(): s+=f" · RAM {int(rss)//1024} MiB"
+                    except (OSError,ValueError):
+                        self.one_cpu_sample=None
+                else:
+                    self.one_cpu_sample=None
+                try:
+                    quota=core.parse_cpu_quota(info.get("CPUQuotaPerSecUSec",""))
+                    quota_text="Unbegrenzt" if quota is None else f"{quota:g} %"
+                except ValueError:
+                    quota_text="Nicht ermittelbar"
                 color="#238348" if active=="active" else "#BA3030" if active=="failed" else "#555555"
                 account=local["status"]+"\nMicrosoft-Konto: "+local["account"]
                 unit=("Benutzerdienst" if info["scope"]=="user" else "Systemdienst")+": "+info["unit"]
                 if info.get("OtherUnitFileState") in ("masked","masked-runtime"):
                     unit+=" · Andere Dienstvariante maskiert (unverändert)"
             except Exception as e:
-                s=str(e); color="#BD7210"; account="Einrichtung nicht prüfbar."; unit=""
-            GLib.idle_add(finish,s,color,account,unit)
-        def finish(s,color,account,unit):
+                s=str(e); color="#BD7210"; account="Einrichtung nicht prüfbar."; unit=""; quota_text="Nicht ermittelbar"; self.one_cpu_sample=None
+            GLib.idle_add(finish,s,color,account,unit,quota_text)
+        def finish(s,color,account,unit,quota_text):
             self.one_polling=False
             self.colored(self.one_label,s,color)
             self.one_account.set_text(account)
             self.one_unit_label.set_text(unit)
+            self.quota_label.set_text("Wirksames CPU-Limit: "+quota_text)
             return False
         threading.Thread(target=fetch,daemon=True).start()
 def main():

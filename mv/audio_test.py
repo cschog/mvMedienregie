@@ -12,12 +12,14 @@ from . import core
 def speaker_test(device):
     if device not in core.audio_devices("sink"):
         raise RuntimeError("Lautsprecher nicht verfügbar")
+    if core.audio_mute("sink",device):
+        raise RuntimeError("Lautsprecher ist stummgeschaltet. Ton zuerst einschalten.")
     fd,path=tempfile.mkstemp(suffix=".wav")
     os.close(fd)
     try:
         # A low-amplitude test tone with short fades (not music).
         rate=44100
-        samples=array.array("h",(int(32767*.08*min(1,i/(rate*.025),(rate*1.2-i)/(rate*.025)) *
+        samples=array.array("h",(int(32767*.18*min(1,i/(rate*.025),(rate*1.2-i)/(rate*.025)) *
                                  math.sin(2*math.pi*660*i/rate)) for i in range(int(rate*1.2))))
         if os.sys.byteorder!="little":
             samples.byteswap()
@@ -33,6 +35,8 @@ def speaker_test(device):
 def mic_test(device, report, seconds=4):
     if device not in core.audio_devices("source") or device.endswith(".monitor"):
         raise RuntimeError("Mikrofon nicht verfügbar")
+    if core.audio_mute("source",device):
+        raise RuntimeError("Mikrofon ist stummgeschaltet.")
     p=subprocess.Popen(["parec","--device="+device,"--raw","--format=s16le","--rate=16000","--channels=1"],
                        stdout=subprocess.PIPE,stderr=subprocess.DEVNULL)
     peak=0

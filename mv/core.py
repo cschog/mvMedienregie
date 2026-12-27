@@ -10,6 +10,8 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
+import urllib.request
 
 ROOT = Path(os.environ.get("XDG_CONFIG_HOME", Path.home()/".config"))/"mv-medienregie"
 STATE = Path(os.environ.get("XDG_STATE_HOME", Path.home()/".local/state"))/"mv-medienregie"
@@ -18,7 +20,7 @@ DEFAULTS = {
     "sleep": True, "screen": True, "lock": True, "lid": True,
     "notifications": True, "onedrive": True, "sink": "", "source": "",
     "atem": "192.168.10.20", "companion_port": 8000,
-    "companion": "", "teams": "xdg-open https://teams.microsoft.com/",
+    "companion": "", "companion_media_button": "", "teams": "xdg-open https://teams.microsoft.com/",
     "saal": str(Path.home()/"Medienregie/Skripte/saal-ton.sh"),
 }
 GROUPS = {
@@ -105,7 +107,7 @@ def one_probe(service):
     args=one_args(service)
     try:
         p=run("systemctl",*args,"show",service["unit"],
-              "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecStart,User",
+              "--property=LoadState,ActiveState,SubState,UnitFileState,MainPID,ExecStart,User,CPUQuotaPerSecUSec",
               check=False,timeout=4)
         info=dict(l.split("=",1) for l in p.stdout.splitlines() if "=" in l)
         info.update(service)
@@ -170,6 +172,37 @@ def one_action(action,service=None):
             raise RuntimeError(f"Systemdienst-Aktion fehlgeschlagen (Administratorfreigabe ggf. erforderlich): {e}") from e
         raise
 
+def parse_cpu_quota(value):
+    """Parse systemctl's formatted CPUQuotaPerSecUSec as percent of one CPU."""
+    text=str(value).strip()
+    if text in ("infinity","∞"):
+        return None
+    scale={"min":60,"s":1,"ms":.001,"us":.000001,"µs":.000001,"μs":.000001}
+    tokens=re.findall(r"(\d+(?:\.\d+)?)\s*(min|ms|us|µs|μs|s)",text)
+    remainder=re.sub(r"(\d+(?:\.\d+)?)\s*(min|ms|us|µs|μs|s)","",text).strip()
+    if not tokens or remainder:
+        raise ValueError("CPU-Limit nicht lesbar: "+text)
+    return round(sum(float(n)*scale[u]*100 for n,u in tokens),3)
+
+def one_set_quota(service,percent,persistent=False):
+    if percent is not None and (type(percent) is not int or percent<25 or percent>400):
+        raise ValueError("CPU-Limit muss zwischen 25 und 400 % liegen")
+    one_status(service)
+    args=["systemctl",*one_args(service),"set-property"]
+    if not persistent:
+        args.append("--runtime")
+    args.extend([service["unit"],"CPUQuota="+("" if percent is None else str(percent)+"%")])
+    try:
+        run(*args,timeout=120)
+    except Exception as e:
+        if service["scope"]=="system":
+            raise RuntimeError("CPU-Limit konnte nicht geändert werden (ggf. Administratorfreigabe erforderlich): "+str(e)) from e
+        raise
+    actual=parse_cpu_quota(one_status(service).get("CPUQuotaPerSecUSec",""))
+    if actual!=percent:
+        raise RuntimeError(f"Wirksames CPU-Limit stimmt nicht überein: {actual} (erwartet {percent})")
+    return actual
+
 def one_journal_args(info):
     service=one_service(info)
     one_args(service)
@@ -181,11 +214,62 @@ def audio_devices(kind):
     p = run("pactl", "list", "short", kind+"s")
     return [l.split("\t")[1] for l in p.stdout.splitlines() if len(l.split("\t")) > 1]
 
+def bluetooth_mac(name):
+    m=re.match(r"^bluez_(?:output|input)\.((?:[0-9A-Fa-f]{2}_){5}[0-9A-Fa-f]{2})(?:\.|$)",str(name))
+    return m.group(1).replace("_",":").upper() if m else None
+
+def audio_identity(name):
+    return bluetooth_mac(name) or name
+
+def resolve_audio_device(kind,name,devices=None):
+    if kind not in ("sink","source"):
+        raise ValueError(kind)
+    names=audio_devices(kind) if devices is None else devices
+    if name in names:
+        return name
+    mac=bluetooth_mac(name)
+    matches=[n for n in names if mac and bluetooth_mac(n)==mac]
+    if len(matches)==1:
+        return matches[0]
+    if len(matches)>1:
+        raise RuntimeError("Mehrere Audioprofile für dasselbe Bluetooth-Gerät; bitte konkretes Gerät wählen")
+    raise RuntimeError("Audiogerät nicht verfügbar: "+name)
+
+def wait_for_bt_sink(addr,timeout=12):
+    if not re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}",addr):
+        raise ValueError("Ungültige Bluetooth-Adresse")
+    deadline=time.monotonic()+timeout
+    while True:
+        matches=[n for n in audio_devices("sink") if bluetooth_mac(n)==addr.upper()]
+        if len(matches)==1:
+            return matches[0]
+        if len(matches)>1:
+            current=get({"kind":"audio","device":"sink"})
+            if current in matches:
+                return current
+            raise RuntimeError("Mehrere Audioprofile verfügbar; bitte Lautsprecher oben auswählen")
+        if time.monotonic()>=deadline:
+            raise RuntimeError("Bluetooth verbunden, aber noch kein Audioausgang bereit. Geräteliste aktualisieren.")
+        time.sleep(.5)
+
+def audio_mute(kind,name):
+    name=resolve_audio_device(kind,name)
+    output=run("pactl","get-"+kind+"-mute",name).stdout.strip()
+    m=re.fullmatch(r"Mute:\s*(yes|no)",output)
+    if not m:
+        raise RuntimeError("Stummschaltung nicht lesbar")
+    return m.group(1)=="yes"
+
+def set_audio_mute(kind,name,muted):
+    if type(muted) is not bool:
+        raise ValueError("Ungültige Stummschaltung")
+    name=resolve_audio_device(kind,name)
+    run("pactl","set-"+kind+"-mute",name,"1" if muted else "0")
+
 def audio_volume(kind, name):
     if kind not in ("sink","source"):
         raise ValueError(kind)
-    if name not in audio_devices(kind):
-        raise RuntimeError("Audiogerät nicht verfügbar: "+name)
+    name=resolve_audio_device(kind,name)
     out=run("pactl","get-"+kind+"-volume",name).stdout
     # PulseAudio raw values are channel-specific; preserve them, not rounded percentages.
     values=[int(v) for v in re.findall(r"(?<![\d.])(\d+)\s*/\s*\d+%",out)]
@@ -194,6 +278,7 @@ def audio_volume(kind, name):
     return values
 
 def set_audio_volume(kind, name, values):
+    name=resolve_audio_device(kind,name)
     current=audio_volume(kind,name)
     if len(current)!=len(values) or any(type(v) is not int or v<0 or v>2**31-1 for v in values):
         raise RuntimeError("Ungültige Lautstärkewerte oder geänderte Kanalzahl")
@@ -212,6 +297,8 @@ def get(op):
         return run("pactl", "get-default-"+op["device"]).stdout.strip()
     if kind == "audio_volume":
         return audio_volume(op["device"],op["name"])
+    if kind == "audio_mute":
+        return audio_mute(op["device"],op["name"])
     raise ValueError(kind)
 
 def set_value(op, value):
@@ -221,11 +308,12 @@ def set_value(op, value):
     elif kind == "onedrive":
         one_action("start" if value == "active" else "stop",one_op_service(op))
     elif kind == "audio":
-        if value not in audio_devices(op["device"]):
-            raise RuntimeError("Audiogerät nicht verfügbar: "+value)
+        value=resolve_audio_device(op["device"],value)
         run("pactl", "set-default-"+op["device"], value)
     elif kind == "audio_volume":
         set_audio_volume(op["device"],op["name"],value)
+    elif kind == "audio_mute":
+        set_audio_mute(op["device"],op["name"],value)
     else:
         raise ValueError(kind)
     actual = get(op)
@@ -250,9 +338,12 @@ def plan(profile):
                     target = old.split()[0]+" 0"
                 if old == "0" and target == "uint32 0":
                     target = "0"
-            if op["kind"] == "audio" and target not in audio_devices(op["device"]):
-                skipped.append(op["label"]+": ausgewähltes Gerät fehlt; ursprüngliches Gerät wird gesichert")
-                target = old
+            if op["kind"] == "audio":
+                try:
+                    target=resolve_audio_device(op["device"],target)
+                except RuntimeError as e:
+                    skipped.append(op["label"]+": "+str(e)+"; ursprüngliches Gerät wird gesichert")
+                    target=old
             ops.append({**op, "old": old, "target": target, "status": "pending"})
         except Exception as e:
             skipped.append(op["label"]+": "+str(e))
@@ -266,7 +357,7 @@ def plan(profile):
     except Exception as e:
         skipped.append("OneDrive: "+str(e))
     for kind in ("sink", "source"):
-        add({"kind": "audio", "device": kind, "label": "Audio "+kind}, profile.get(kind) or None)
+        add({"kind": "audio", "device": kind, "label": "Audio "+kind,"target_label":profile.get(kind+"_label","")}, profile.get(kind) or None)
     return ops, skipped
 
 class Journal:
@@ -302,25 +393,27 @@ class Journal:
             data["status"] = "partial" if skipped or any(o["status"]=="error" for o in ops) else "active"
             atomic(self.path, data)
             return data
-    def change_volume(self, kind, name, percent):
-        if not 0<=percent<=100:
-            raise ValueError("Lautstärke muss zwischen 0 und 100 % liegen")
+    def _change_audio_property(self,kind,name,property_name,make_target):
+        if kind not in ("sink","source"):
+            raise ValueError(kind)
         with self.lock():
             data=self.state()
-            op={"kind":"audio_volume","device":kind,"name":name,
-                "label":("Lautsprecherpegel" if kind=="sink" else "Mikrofonpegel")+" ("+name+")"}
+            label=("Lautsprecher" if kind=="sink" else "Mikrofon")
+            op={"kind":property_name,"device":kind,"name":name,
+                "label":label+("pegel" if property_name=="audio_volume" else " stumm")+" ("+name+")"}
             old=get(op)
-            target=[round(percent*65536/100)]*len(old)
+            target=make_target(old)
             if data is None:
                 set_value(op,target)
                 return
             if data["status"] not in ("active","partial"):
                 raise RuntimeError("Zuerst offene Wiederherstellung abschließen")
-            existing=next((x for x in data["ops"] if x.get("kind")=="audio_volume" and x.get("device")==kind and x.get("name")==name),None)
+            existing=next((x for x in data["ops"] if x.get("kind")==property_name and x.get("device")==kind
+                           and audio_identity(x.get("name"))==audio_identity(name)),None)
             if existing is None:
                 existing={**op,"old":old}
                 data["ops"].append(existing)
-            existing.update(target=target,status="applying")
+            existing.update(name=name,target=target,status="applying")
             atomic(self.path,data)
             try:
                 set_value(existing,target)
@@ -332,6 +425,14 @@ class Journal:
                 atomic(self.path,data)
                 raise
             atomic(self.path,data)
+    def change_volume(self,kind,name,percent):
+        if not 0<=percent<=100:
+            raise ValueError("Lautstärke muss zwischen 0 und 100 % liegen")
+        self._change_audio_property(kind,name,"audio_volume",lambda old:[round(percent*65536/100)]*len(old))
+    def change_mute(self,kind,name,muted):
+        if type(muted) is not bool:
+            raise ValueError("Ungültige Stummschaltung")
+        self._change_audio_property(kind,name,"audio_mute",lambda old:muted)
 
     def restore(self):
         with self.lock():
@@ -371,6 +472,28 @@ def update_report():
             f"Neustartmarker: {'vorhanden' if reboot else 'nicht vorhanden'}\n"
             "Nur lokaler Paketindex; zunächst Paketlisten aktualisieren.\n\n"
             + "\n".join(lines))
+
+def companion_button_location(value):
+    m=re.fullmatch(r"([1-9]\d{0,3})/(\d{1,2})/(\d{1,2})",str(value).strip())
+    if not m:
+        raise ValueError("Companion-Taste als Seite/Zeile/Spalte eingeben, z. B. 2/0/0")
+    return tuple(map(int,m.groups()))
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self,*args,**kwargs):
+        return None
+
+def companion_press(port,location):
+    page,row,col=companion_button_location(location)
+    if type(port) is not int or not 1<=port<=65535:
+        raise ValueError("Ungültiger Companion-Port")
+    url=f"http://127.0.0.1:{port}/api/location/{page}/{row}/{col}/press"
+    opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+    request=urllib.request.Request(url,data=b"",method="POST")
+    with opener.open(request,timeout=8) as response:
+        if not 200<=response.status<300:
+            raise RuntimeError("Companion HTTP-Fehler: "+str(response.status))
+    return "Companion hat den Tastendruck angenommen. ATEM-Medienpool kontrollieren; Löschung nicht automatisch verifiziert."
 
 def tcp_check(host, port):
     try:
