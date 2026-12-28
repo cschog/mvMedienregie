@@ -1,4 +1,4 @@
-# MV Medienregie 0.1.5
+# MV Medienregie 0.1.5.1
 
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
@@ -8,7 +8,7 @@ Python 3 und GTK 3, nativ, ohne Online-Dienst.
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
 
     cd ~/Downloads
-    sudo apt install ./mv-medienregie_0.1.5_all.deb
+    sudo apt install ./mv-medienregie_0.1.5.1_all.deb
 
 Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 
@@ -17,6 +17,13 @@ Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betrieb nicht.
 Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
 OBS ist bewusst nicht enthalten.
+
+## Fehlerkorrektur 0.1.5.1
+
+- QR-Code, angezeigte iPad-Adresse und Kopierfunktion öffnen nun direkt
+  die Bitfocus-Companion-Tablet-Tasten unter `/tablet`, nicht die Admin-Oberfläche.
+- Manuell prüfen mit `http://KJNRW-IP:8000/tablet` im iPad-Browser.
+- Die macOS-App Companion Netzwerk verwendet bereits standardmäßig `/tablet`.
 
 ## Änderungen in 0.1.5
 
