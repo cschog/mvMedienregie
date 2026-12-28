@@ -573,8 +573,7 @@ class Window(Gtk.Window):
         self.button("Netzwerk aktualisieren", self.refresh_network, row)
         self.button("Adresse kopieren", self.copy_network_url, row)
         self.button("Companion im Browser öffnen", self.open_network_url, row)
-        self.line(box, "Der QR-Code öffnet die lokale Companion-Weboberfläche. "
-                 "Falls zunächst die Verwaltung erscheint, dort Buttons / Emulator wählen. "
+        self.line(box, "Der QR-Code öffnet direkt die Companion-Tablet-Tasten (/tablet). "
                  "Es werden keine WLAN-Passwörter gelesen oder Netzwerkeinstellungen geändert.")
         GLib.idle_add(lambda: (self.refresh_network(), False)[1])
 
