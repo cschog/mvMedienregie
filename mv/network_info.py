@@ -69,7 +69,7 @@ def inspect(port):
                 "device": device, "type": "WLAN" if wifi else "LAN / Netzwerk",
                 "name": name or "Nicht bekannt", "ssid": ssid,
                 "ip": ip, "gateway": gateways.get(device, ""),
-                "url": "http://%s:%d/" % (ip, port),
+                "url": "http://%s:%d/tablet" % (ip, port),
                 "reachable": _tcp(ip, port),
             })
     connections.sort(key=lambda c: (c["type"] != "WLAN", c["device"]))
