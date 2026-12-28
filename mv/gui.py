@@ -5,10 +5,11 @@ import shlex
 import shutil
 import subprocess
 import threading
+import tempfile
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, GLib
-from . import core, diagnostics as diag, audio_test, __version__
+from gi.repository import Gtk, GLib, Gdk
+from . import core, diagnostics as diag, audio_test, network_info, __version__
 
 FLAGS = {"sleep":"Automatischen Ruhezustand verhindern", "screen":"Bildschirmabschaltung verhindern",
          "lock":"Automatische Bildschirmsperre deaktivieren", "lid":"Zuklappen ohne Ruhezustand",
@@ -39,6 +40,7 @@ class Window(Gtk.Window):
         self.system()
         self.audio()
         self.media()
+        self.network_page()
         self.maintenance()
         self.message = Gtk.Label(xalign=0, wrap=True)
         self.root.pack_start(self.message, False, False, 0)
@@ -557,6 +559,94 @@ class Window(Gtk.Window):
         self.button("Netzwerkverbindungen prüfen",self.media_check,box)
         self.media_buffer=self.logbox(box)
         self.load_profile()
+    def network_page(self):
+        box = self.page("Netzwerk & Companion")
+        self.line(box, "iPad-Steuerung über die lokale Companion-Weboberfläche", True)
+        self.line(box, "KJNRW und das iPad müssen im gleichen erreichbaren Netzwerk sein. "
+                 "Manche Gäste-WLANs blockieren die Kommunikation zwischen Geräten.")
+        self.network_summary = self.line(box, "Noch nicht geprüft.")
+        self.network_details = self.line(box, "")
+        self.network_url = self.line(box, "")
+        self.network_qr = Gtk.Image()
+        box.pack_start(self.network_qr, False, False, 0)
+        row = self.row(box)
+        self.button("Netzwerk aktualisieren", self.refresh_network, row)
+        self.button("Adresse kopieren", self.copy_network_url, row)
+        self.button("Companion im Browser öffnen", self.open_network_url, row)
+        self.line(box, "Der QR-Code öffnet die lokale Companion-Weboberfläche. "
+                 "Falls zunächst die Verwaltung erscheint, dort Buttons / Emulator wählen. "
+                 "Es werden keine WLAN-Passwörter gelesen oder Netzwerkeinstellungen geändert.")
+        GLib.idle_add(lambda: (self.refresh_network(), False)[1])
+
+    def refresh_network(self):
+        try:
+            port = int(self.entries["companion_port"].get_text().strip())
+        except (ValueError, AttributeError):
+            self.network_summary.set_text("Ungültiger Companion-Port in Medienregie.")
+            return
+        def render(data):
+            self.network_data = data
+            status = ("Vom Netzwerk erreichbar" if data["remote"] else
+                      "Nur lokal erreichbar" if data["local"] else "Companion nicht erreichbar")
+            self.network_summary.set_text("Companion (Port %d): %s" % (port, status))
+            if not data["connections"]:
+                self.network_details.set_text("Keine aktive IPv4-Verbindung erkannt. "
+                                              "Bitte KJNRW mit LAN oder WLAN verbinden.")
+                self.network_url.set_text("")
+                self.network_qr.clear()
+                return
+            rows = []
+            for item in data["connections"]:
+                label = "%s (%s)" % (item["device"], item["type"])
+                if item["ssid"]:
+                    label += " · WLAN: " + item["ssid"]
+                label += "\nIP: " + item["ip"]
+                if item["gateway"]:
+                    label += " · Gateway: " + item["gateway"]
+                label += "\nCompanion: " + ("erreichbar" if item["reachable"] else "nicht erreichbar")
+                rows.append(label)
+            self.network_details.set_text("\n\n".join(rows))
+            chosen = next((c for c in data["connections"] if c["reachable"]), data["connections"][0])
+            self.network_url.set_text("iPad-Adresse: " + chosen["url"])
+            self.network_selected_url = chosen["url"]
+            self.render_network_qr(chosen["url"])
+        self.task("Netzwerk prüfen", lambda: network_info.inspect(port), render)
+
+    def render_network_qr(self, url):
+        self.network_qr.clear()
+        if not shutil.which("qrencode"):
+            self.message.set_text("QR-Code nicht verfügbar (Paket qrencode fehlt).")
+            return
+        filename = None
+        try:
+            with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tmp:
+                filename = tmp.name
+            subprocess.run(["qrencode", "-t", "PNG", "-s", "5", "-m", "2",
+                            "-o", filename, url], check=True, timeout=5,
+                           capture_output=True)
+            self.network_qr.set_from_file(filename)
+        except (OSError, subprocess.SubprocessError) as error:
+            self.message.set_text("QR-Code konnte nicht erstellt werden: " + str(error))
+        finally:
+            if filename:
+                try: os.unlink(filename)
+                except OSError: pass
+
+    def copy_network_url(self):
+        url = getattr(self, "network_selected_url", "")
+        if url:
+            Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).set_text(url, -1)
+            self.message.set_text("Companion-Adresse kopiert.")
+        else:
+            self.message.set_text("Bitte zuerst Netzwerk aktualisieren.")
+
+    def open_network_url(self):
+        url = getattr(self, "network_selected_url", "")
+        if url:
+            self.launch(["xdg-open", url])
+        else:
+            self.message.set_text("Bitte zuerst Netzwerk aktualisieren.")
+
     def load_profile(self):
         p=self.profile()
         for k,c in self.flags.items():
