@@ -26,7 +26,7 @@ class NetworkInfoTests(unittest.TestCase):
              patch.object(network_info, "_tcp", return_value=True):
             result = network_info.inspect(8000)
         self.assertEqual(result["connections"][0]["ssid"], "Saal-WLAN")
-        self.assertEqual(result["connections"][0]["url"], "http://192.168.10.42:8000/")
+        self.assertEqual(result["connections"][0]["url"], "http://192.168.10.42:8000/tablet")
         self.assertEqual(result["connections"][0]["gateway"], "192.168.10.1")
         self.assertTrue(result["remote"])
 
