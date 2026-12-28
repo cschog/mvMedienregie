@@ -1,4 +1,4 @@
-# MV Medienregie 0.1.4
+# MV Medienregie 0.1.5
 
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
@@ -8,7 +8,7 @@ Python 3 und GTK 3, nativ, ohne Online-Dienst.
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
 
     cd ~/Downloads
-    sudo apt install ./mv-medienregie_0.1.4_all.deb
+    sudo apt install ./mv-medienregie_0.1.5_all.deb
 
 Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 
@@ -17,6 +17,32 @@ Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betrieb nicht.
 Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
 OBS ist bewusst nicht enthalten.
+
+## Änderungen in 0.1.5
+
+- Neuer Reiter **Netzwerk & Companion**: aktive LAN-/WLAN-Verbindungen,
+  IPv4-Adresse, WLAN-Name (soweit bekannt), Gateway und lokale Companion-Erreichbarkeit.
+- Zeigt die iPad-Adresse für die Weboberfläche und einen scanbaren QR-Code.
+  Adresse lässt sich kopieren oder im Browser öffnen.
+- Taste **Netzwerk aktualisieren** für wechselnde Veranstaltungsorte.
+- Ausschließlich lesende Netzwerkdiagnose; kein Zugriff auf WLAN-Passwörter.
+- Companion muss auf der Rechner-IP lauschen, nicht nur auf localhost. Wenn
+  Companion lokal läuft, aber nicht aus dem Netzwerk erreichbar ist,
+  bitte Companion-Bind-Adresse und Firewall prüfen.
+- iPad und KJNRW müssen gegenseitig erreichbar sein. Gäste-WLAN mit
+  Client-Isolation kann die Verbindung verhindern.
+- Bei mehreren Netzwerken wird eine lokal erreichbare IPv4-Adresse bevorzugt;
+  bei mehreren Optionen die passende Adresse für das iPad verwenden.
+
+### Test auf KJNRW
+
+1. App öffnen → **Netzwerk & Companion** → **Netzwerk aktualisieren**.
+2. Aktuelles WLAN, IP-Adresse und Companion-Status überprüfen.
+3. iPad ins gleiche WLAN bringen und QR-Code scannen.
+4. Die Companion-Weboberfläche sollte sich öffnen. Falls nicht, manuell
+   die angezeigte URL im Safari aufrufen und WLAN-Geräteisolation prüfen.
+5. Netzwerk wechseln und erneut aktualisieren. Die neue IP und der QR-Code
+   müssen sich ändern. Bestehende MV-Profile bleiben erhalten.
 
 ## Änderungen in 0.1.4
 
