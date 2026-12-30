@@ -25,6 +25,7 @@ LABELS = {
     "OneDrive": "OneDrive",
 }
 STATUSES = {
+    "activation_aborted": "Aktivierung abgebrochen – Normalbetrieb",
     "applying": "Wird aktiviert", "active": "Aktiv", "partial": "Teilweise aktiviert",
     "pending": "Offen", "applied": "Angewendet", "error": "Fehler",
     "restoring": "Wiederherstellung läuft", "restored": "Wiederhergestellt",

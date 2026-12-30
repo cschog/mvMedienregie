@@ -383,6 +383,11 @@ class Journal:
             ops, skipped = plan(profile)
             data = {"version": 1, "profile": profile_name, "status": "applying",
                     "ops": ops, "skipped": skipped}
+            # Apply privileged OneDrive changes before the desktop settings.
+            # A denied administrator authorization must not leave the MV active.
+            ops.sort(key=lambda op: not (
+                op["kind"] == "onedrive" and one_op_service(op)["scope"] == "system"
+            ))
             atomic(self.path, data)
             for op in ops:
                 op["status"] = "applying"
@@ -394,6 +399,13 @@ class Journal:
                 except Exception as e:
                     op["status"] = "error"
                     op["error"] = str(e)
+                    if op["kind"] == "onedrive" and one_op_service(op)["scope"] == "system":
+                        data["activation_error"] = f'{op["label"]}: {e}'
+                        atomic(self.path, data)
+                        data = self._restore_locked(data)
+                        if data["status"] == "restored":
+                            data["status"] = "activation_aborted"
+                        return data
                 atomic(self.path, data)
             data["status"] = "partial" if skipped or any(o["status"]=="error" for o in ops) else "active"
             atomic(self.path, data)
@@ -444,26 +456,30 @@ class Journal:
             data = self.state()
             if data is None:
                 raise RuntimeError("Keine aktive MV-Sitzung.")
-            data["status"] = "restoring"
+            return self._restore_locked(data)
+
+    def _restore_locked(self, data):
+        """Restore an existing journal while the operation lock is held."""
+        data["status"] = "restoring"
+        atomic(self.path, data)
+        for op in reversed(data["ops"]):
+            if op["status"] in ("pending", "restored"):
+                continue
+            try:
+                if get(op) != op["old"]:
+                    set_value(op, op["old"])
+                op["status"] = "restored"
+                op.pop("error", None)
+            except Exception as e:
+                op["status"] = "restore_error"
+                op["error"] = str(e)
             atomic(self.path, data)
-            for op in reversed(data["ops"]):
-                if op["status"] in ("pending", "restored"):
-                    continue
-                try:
-                    if get(op) != op["old"]:
-                        set_value(op, op["old"])
-                    op["status"] = "restored"
-                    op.pop("error", None)
-                except Exception as e:
-                    op["status"] = "restore_error"
-                    op["error"] = str(e)
-                atomic(self.path, data)
-            errors = [o for o in data["ops"] if o["status"] == "restore_error"]
-            data["status"] = "restore_failed" if errors else "restored"
-            atomic(self.path, data)
-            if not errors:
-                self.path.unlink()
-            return data
+        errors = [o for o in data["ops"] if o["status"] == "restore_error"]
+        data["status"] = "restore_failed" if errors else "restored"
+        atomic(self.path, data)
+        if not errors:
+            self.path.unlink()
+        return data
 
 def update_report():
     # Simulate, never start an upgrade here. Data reflects local APT cache.

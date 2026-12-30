@@ -190,6 +190,8 @@ class Window(Gtk.Window):
         if not data:
             line("Keine offene Wiederherstellung.","heading")
             return
+        if data.get("activation_error"):
+            line("Aktivierung abgebrochen: "+data["activation_error"],"problem")
         ops=data["ops"]
         changes=sum(o["old"]!=o["target"] for o in ops)
         status=diag.STATUSES.get(data.get("status"),data.get("status"))
@@ -209,7 +211,18 @@ class Window(Gtk.Window):
         name,p = self.current(),self.profile()
         if self.dialog("MV-Modus aktivieren?", "Die gespeicherten Profileinstellungen werden jetzt angewendet. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("MV-Modus aktivieren", lambda:self.journal.activate(name,p),
-                      self.render_journal)
+                      self.activation_finished)
+    def activation_finished(self,data):
+        self.render_journal(data)
+        if data["status"] == "activation_aborted":
+            text = "MV-Modus nicht aktiviert. Der Normalbetrieb wurde wiederhergestellt."
+        elif data["status"] == "restore_failed":
+            text = "MV-Modus nicht aktiviert. Wiederherstellung erforderlich – bitte erneut versuchen."
+        elif data["status"] == "partial":
+            text = "MV-Modus nur teilweise aktiviert. Bitte Hinweise prüfen."
+        else:
+            text = "MV-Modus aktiviert."
+        self.message.set_text(text)
     def restore(self):
         if self.dialog("Normalbetrieb wiederherstellen?", "Die gesicherten Einstellungen werden wieder eingestellt. Für einen systemweiten OneDrive-Dienst kann eine Administratorfreigabe erforderlich sein.", True):
             self.task("Wiederherstellung", self.journal.restore,
@@ -789,7 +802,11 @@ class Window(Gtk.Window):
             data=self.journal.state()
             if data:
                 status=diag.STATUSES.get(data["status"],data["status"])
-                self.colored(self.status,"MV-Sitzung: "+data["profile"]+" · "+status,
+                if data.get("activation_error"):
+                    status_text = "MV-Modus nicht aktiviert · "+status
+                else:
+                    status_text = "MV-Sitzung: "+data["profile"]+" · "+status
+                self.colored(self.status,status_text,
                              "#238348" if data["status"]=="active" else "#BD7210")
             else:
                 self.colored(self.status,"Normalbetrieb","#238348")

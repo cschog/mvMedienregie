@@ -1,4 +1,4 @@
-# MV Medienregie 0.1.5.1
+# MV Medienregie 0.1.5.2
 
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
@@ -8,7 +8,7 @@ Python 3 und GTK 3, nativ, ohne Online-Dienst.
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.
 
     cd ~/Downloads
-    sudo apt install ./mv-medienregie_0.1.5.1_all.deb
+    sudo apt install ./mv-medienregie_0.1.5.2_all.deb
 
 Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 
@@ -17,6 +17,18 @@ Danach im Mint-Menü **MV Medienregie** oder im Terminal als normaler Benutzer:
 Nicht mit sudo starten. Die Installation benötigt Administratorrechte, der Betrieb nicht.
 Bestehende Profile und das Wiederherstellungsjournal bleiben erhalten.
 OBS ist bewusst nicht enthalten.
+
+## Fehlerkorrektur 0.1.5.2
+
+- Die Aktivierung prüft den systemweiten OneDrive-Stopp vor Änderungen an
+  Cinnamon und Audio. Bei verweigerter Administratorfreigabe bzw. einem Fehler
+  wird die Aktivierung abgebrochen und der ursprüngliche Zustand wiederhergestellt.
+- Nach erfolgreicher Wiederherstellung zeigt die Übersicht Normalbetrieb;
+  falls die Wiederherstellung scheitert, bleibt das Journal zur Wiederholung
+  erhalten. Die fehlgeschlagene Aktivierung wird ausdrücklich angezeigt.
+- Test: Bei aktivem systemweiten OneDrive-Dienst und ausgewähltem OneDrive-Stopp
+  den MV-Modus aktivieren, die Administratorfreigabe abbrechen und prüfen, dass
+  OneDrive weiterläuft und der Normalbetrieb angezeigt wird.
 
 ## Fehlerkorrektur 0.1.5.1
 
@@ -187,7 +199,8 @@ Companion-Aktion **Delete still**, keine OBS- oder zusätzliche ATEM-Steuerung.
 - Die App ändert weder OneDrive-Kontodaten noch löscht sie Dateien. Start/Stopp und
   Autostart sind separate Aktionen; eine manuelle Autostart-Änderung bleibt bestehen.
   Der Systemdienst wird nur für den angemeldeten Benutzer gesteuert, nicht für andere Konten.
-  Bei fehlender PolicyKit-Freigabe bleibt eine offene Wiederherstellung erhalten.
+  Bei fehlender PolicyKit-Freigabe wird die MV-Aktivierung abgebrochen; wenn die
+  Wiederherstellung fehlschlägt, bleibt das Journal erhalten.
   Ein ursprünglich fehlgeschlagener Dienst wird nicht absichtlich wieder in einen
   Fehlerzustand gebracht; er bleibt gestoppt.
 - Der Einrichtungsindikator prüft ausschließlich, ob eine nichtleere lokale Token-Datei
