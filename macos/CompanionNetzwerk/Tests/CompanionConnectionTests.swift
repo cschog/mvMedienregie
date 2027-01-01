@@ -12,7 +12,10 @@ final class CompanionConnectionTests: XCTestCase {
     func testTabletCompatibility() throws {
         XCTAssertEqual(try address("/tablet", mode: .tablet).absoluteString, "http://192.0.2.42:8000/tablet")
         XCTAssertEqual(try address("tablet", mode: .tablet).path, "/tablet")
-        XCTAssertEqual(try address("", mode: .tablet).absoluteString, "http://192.0.2.42:8000/")
+        XCTAssertThrowsError(try address("", mode: .tablet))
+        for path in ["/", "/admin", "/connections", "/buttons", "/surfaces", "/emulator"] {
+            XCTAssertThrowsError(try address(path, mode: .tablet))
+        }
     }
 
     func testConfirmedCompanion515URL() throws {

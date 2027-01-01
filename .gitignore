@@ -13,3 +13,6 @@ profiles.json
 active.json
 operation.lock
 macos/CompanionNetzwerk/.build/
+
+# Generated local deliverables (PDF, editable sample and app archive).
+/output/
