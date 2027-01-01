@@ -3,6 +3,7 @@ import AppKit
 import CoreImage.CIFilterBuiltins
 import CoreWLAN
 import Darwin
+import Network
 
 // Companion Netzwerk: read-only local-network information for iPad access.
 // No WLAN credentials, no network configuration changes, no web services.
@@ -128,18 +129,65 @@ final class NetworkModel: ObservableObject {
                                              ? 8000 : UserDefaults.standard.integer(forKey: "companionPort"))
     @Published var pathText: String = UserDefaults.standard.string(forKey: "companionPath") ?? "/tablet"
 
+    @Published var mode: ControlMode = ControlMode(rawValue: UserDefaults.standard.string(forKey: "companionMode") ?? "") ?? .tablet
+    @Published var emulatorAddress: String = UserDefaults.standard.string(forKey: "companionEmulatorAddress") ?? ""
+    @Published var webCheck: WebCheck?
+    @Published var checkingURL = false
+    private var webTask: Task<Void, Never>?
+    private var webCheckID = UUID()
+    private let monitor = NWPathMonitor()
     private(set) var checkedPort: Int = 8000
+
+    init(monitorNetwork: Bool = true) {
+        guard monitorNetwork else { return }
+        monitor.pathUpdateHandler = { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }
+        monitor.start(queue: DispatchQueue(label: "CompanionNetworkMonitor"))
+    }
+
+    deinit { monitor.cancel(); webTask?.cancel() }
 
     var selected: NetworkAddress? {
         addresses.first(where: { $0.id == selectedID }) ?? addresses.first
     }
 
+    var addressError: String? {
+        do {
+            _ = try ControlAddress.make(host: selected?.ip ?? "127.0.0.1", portText: portText,
+                                        mode: mode, tabletPath: pathText, emulatorAddress: emulatorAddress)
+            return nil
+        } catch { return error.localizedDescription }
+    }
+
     var controlURL: URL? {
         guard let address = selected else { return nil }
-        var path = pathText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if path.isEmpty { path = "/" }
-        if !path.hasPrefix("/") { path = "/" + path }
-        return URL(string: "http://\(address.ip):\(checkedPort)\(path)")
+        return try? ControlAddress.make(host: address.ip, portText: portText, mode: mode,
+                                       tabletPath: pathText, emulatorAddress: emulatorAddress)
+    }
+
+    func selectionChanged() {
+        if let port = Int(portText), (1...65535).contains(port) {
+            UserDefaults.standard.set(port, forKey: "companionPort")
+        }
+        UserDefaults.standard.set(pathText, forKey: "companionPath")
+        UserDefaults.standard.set(emulatorAddress, forKey: "companionEmulatorAddress")
+        UserDefaults.standard.set(mode.rawValue, forKey: "companionMode")
+        webTask?.cancel()
+        let checkID = UUID()
+        webCheckID = checkID
+        webCheck = nil
+        checkingURL = false
+        guard let url = controlURL else { return }
+        checkingURL = true
+        webTask = Task { @MainActor [weak self] in
+            // Debounce editing and discard checks for previous addresses, including A → B → A.
+            do { try await Task.sleep(nanoseconds: 350_000_000) } catch { return }
+            let result = await WebCheck.check(url)
+            guard let self = self, !Task.isCancelled, self.webCheckID == checkID else { return }
+            self.webCheck = result
+            self.checkingURL = false
+        }
     }
 
     func refresh() {
@@ -161,8 +209,10 @@ final class NetworkModel: ObservableObject {
             }
             DispatchQueue.main.async {
                 let oldSelection = self.selectedID
+                let oldInterface = self.selected?.name
                 self.addresses = addresses
                 self.selectedID = addresses.first(where: { $0.id == oldSelection })?.id
+                    ?? addresses.first(where: { $0.name == oldInterface })?.id
                     ?? addresses.first(where: { $0.name == route.name })?.id
                     ?? addresses.first?.id ?? ""
                 self.defaultInterface = route.name
@@ -172,6 +222,7 @@ final class NetworkModel: ObservableObject {
                 self.checkedPort = port
                 self.checkedAt = Date()
                 self.loading = false
+                self.selectionChanged()
             }
         }
     }
@@ -195,7 +246,7 @@ struct ContentView: View {
 
     private var selectedReachable: Bool {
         guard let selected = model.selected else { return false }
-        return model.reachable[selected.id] == true
+        return Int(model.portText) == model.checkedPort && model.reachable[selected.id] == true
     }
 
     private func detailRow(_ title: String, _ value: String) -> some View {
@@ -255,21 +306,36 @@ struct ContentView: View {
                             TextField("8000", text: $model.portText)
                                 .frame(width: 85)
                                 .textFieldStyle(.roundedBorder)
-                            Text("Pfad")
-                            TextField("/tablet", text: $model.pathText)
-                                .frame(maxWidth: 200)
-                                .textFieldStyle(.roundedBorder)
                             Button("Prüfen") { model.refresh() }
                                 .disabled(model.loading)
                         }
-                        HStack(spacing: 8) {
-                            Image(systemName: selectedReachable ? "checkmark.circle.fill" :
-                                  model.localCompanion ? "exclamationmark.triangle.fill" : "xmark.circle.fill")
-                                .foregroundColor(selectedReachable ? .green :
-                                                 model.localCompanion ? .orange : .red)
-                            Text(selectedReachable ? "Companion über diese IP erreichbar" :
-                                 model.localCompanion ? "Nur lokal erreichbar – GUI Interface prüfen" :
-                                 "Companion nicht erreichbar oder nicht gestartet")
+                        Picker("Ansicht", selection: $model.mode) {
+                            ForEach(ControlMode.allCases) { mode in Text(mode.rawValue).tag(mode) }
+                        }.pickerStyle(.segmented)
+                        if model.mode == .tablet {
+                            Text("Tablet-Pfad").font(.headline)
+                            TextField("Tablet-Pfad", text: $model.pathText)
+                                .textFieldStyle(.roundedBorder)
+                        } else {
+                            Text("Emulator-URL oder Pfad aus Companion").font(.headline)
+                            TextField("Browser-Adresse des geöffneten Emulators einfügen", text: $model.emulatorAddress)
+                                .textFieldStyle(.roundedBorder)
+                            Text("Companion → Surfaces → Mediensteuerung → Open Emulator. Die vollständige Browser-Adresse kopieren; keine Surface-ID eingeben. Host und Port werden an die Netzwerkauswahl angepasst.")
+                                .font(.caption).foregroundColor(.secondary)
+                        }
+                        if let error = model.addressError {
+                            Text(error).foregroundColor(.red)
+                        } else if model.controlURL != nil {
+                            HStack(alignment: .top, spacing: 8) {
+                                Image(systemName: model.webCheck == .reachable ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                                    .foregroundColor(model.webCheck == .reachable ? .green : .orange)
+                                Text(model.checkingURL ? "Ausgewählte Webadresse wird geprüft …" :
+                                     model.webCheck?.message ?? "Webadresse noch nicht geprüft.")
+                            }
+                            if Int(model.portText) == model.checkedPort && !selectedReachable && model.localCompanion {
+                                Text("Nur der lokale TCP-Port antwortet – GUI Interface und Firewall prüfen.")
+                                    .foregroundColor(.orange)
+                            }
                         }
                         if let url = model.controlURL {
                             Text(url.absoluteString)
@@ -294,7 +360,7 @@ struct ContentView: View {
                                     .frame(maxWidth: .infinity)
                             }
                         } else {
-                            Text("QR-Code verfügbar, sobald eine IPv4-Adresse erkannt wurde.")
+                            Text("QR-Code verfügbar, sobald eine Netzwerkschnittstelle und eine gültige Adresse ausgewählt sind.")
                                 .foregroundColor(.secondary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(5)
@@ -314,9 +380,15 @@ struct ContentView: View {
         }
         .frame(minWidth: 580, idealWidth: 650, minHeight: 610, idealHeight: 720)
         .onAppear { model.refresh() }
+        .onChange(of: model.mode) { _ in model.selectionChanged() }
+        .onChange(of: model.pathText) { _ in model.selectionChanged() }
+        .onChange(of: model.emulatorAddress) { _ in model.selectionChanged() }
+        .onChange(of: model.portText) { _ in model.selectionChanged() }
+        .onChange(of: model.selectedID) { _ in model.selectionChanged() }
     }
 }
 
+#if !TESTING
 @main
 struct CompanionNetzwerkApp: App {
     var body: some Scene {
@@ -325,3 +397,5 @@ struct CompanionNetzwerkApp: App {
         }
     }
 }
+
+#endif
