@@ -3,6 +3,14 @@
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
 
+## macOS: Companion Netzwerk 0.2.0
+
+Die eigenständige macOS-App unterstützt jetzt **Tablet / Emulator** mit separater,
+aus Companion kopierter Emulator-URL, dynamischer Netzwerk-IP, Companion-Port und
+HTTP-Prüfung der ausgewählten Adresse. URL, QR-Code, Kopieren und Browser verwenden
+dieselbe Auswahl. Die Linux-App und ihre Version 0.1.5.2 bleiben unverändert.
+[Build-, Test- und Merlin/iPad-Anleitung](macos/CompanionNetzwerk/README.md).
+
 ## Aktualisieren / Installieren
 
 Vor dem Upgrade eine ggf. aktive MV-Sitzung in der alten Version beenden und die GUI schließen.

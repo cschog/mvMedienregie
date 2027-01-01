@@ -3,9 +3,18 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP_NAME="Companion Netzwerk.app"
-BUILD_DIR="$HERE/build"
-APP="$BUILD_DIR/$APP_NAME"
+BUILD_DIR="${COMPANION_BUILD_DIR:-$HERE/build}"
+STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/companion-build.XXXXXX")"
+trap 'rm -rf "$STAGING_DIR"' EXIT
+APP="$STAGING_DIR/$APP_NAME"
+RESULT="$BUILD_DIR/$APP_NAME"
 DEST="$HOME/Applications/$APP_NAME"
+# Compile/sign without installing or launching for CI and review.
+BUILD_ONLY="${1:-}"
+if [[ -n "$BUILD_ONLY" && "$BUILD_ONLY" != "--build-only" ]]; then
+    echo "Verwendung: bash build.command [--build-only]"
+    exit 2
+fi
 
 if ! /usr/bin/xcrun --find swiftc >/dev/null 2>&1; then
     echo "Fehler: Apple Command Line Tools fehlen."
@@ -13,8 +22,6 @@ if ! /usr/bin/xcrun --find swiftc >/dev/null 2>&1; then
     exit 1
 fi
 
-mkdir -p "$BUILD_DIR"
-rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
 cat > "$APP/Contents/Info.plist" <<'PLIST'
@@ -29,10 +36,12 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>Companion Netzwerk</string>
     <key>CFBundleDisplayName</key><string>Companion Netzwerk</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.1.0</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>CFBundleVersion</key><string>2</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppTransportSecurity</key>
+    <dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Prüft, ob der Companion-Server über das lokale Netzwerk für das iPad erreichbar ist.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
@@ -42,15 +51,24 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
 PLIST
 
 echo "Erstelle native macOS-App ..."
-/usr/bin/xcrun swiftc -O -parse-as-library \
+/usr/bin/xcrun swiftc -O -parse-as-library -target "$(uname -m)-apple-macosx13.0" \
     -framework SwiftUI \
     -framework AppKit \
     -framework CoreImage \
     -framework CoreWLAN \
     -o "$APP/Contents/MacOS/CompanionNetzwerk" \
-    "$HERE/CompanionNetzwerk.swift"
+    "$HERE/CompanionNetzwerk.swift" \
+    "$HERE/CompanionConnection.swift"
 
+# Sign outside synced folders, which may attach Finder metadata during a build.
 /usr/bin/codesign --force --sign - "$APP"
+mkdir -p "$BUILD_DIR"
+rm -rf "$RESULT"
+/usr/bin/ditto "$APP" "$RESULT"
+if [[ "$BUILD_ONLY" == "--build-only" ]]; then
+    echo "Build erstellt: $RESULT"
+    exit 0
+fi
 mkdir -p "$HOME/Applications"
 /usr/bin/ditto "$APP" "$DEST"
 
