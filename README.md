@@ -3,7 +3,7 @@
 Installierbare Testversion für Linux Mint 22.3 (Cinnamon), speziell Frodo und KJNRW.
 Python 3 und GTK 3, nativ, ohne Online-Dienst.
 
-## macOS: Merlin / Companion Netzwerk 0.3.0
+## macOS: Merlin / Companion Netzwerk 0.3.1
 
 Die eigenständige macOS-App ergänzt **Merlin-Startcheck**, eine persistente,
 interaktive **MV-Checkliste** und einen bearbeitbaren **Übersichtsplan mit PDF-Export**.

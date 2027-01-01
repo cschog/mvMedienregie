@@ -134,6 +134,12 @@ final class MerlinTests: XCTestCase {
         let data = try PlanDrawing.pdf(.example, control: .muteDeck)
         let pdf = try XCTUnwrap(PDFDocument(data: data))
         XCTAssertEqual(pdf.pageCount, 2)
+        let cablePage = try XCTUnwrap(pdf.page(at: 1)?.string)
+        XCTAssertTrue(cablePage.contains("Kabelliste"))
+        for link in WiringPlan.example.links {
+            XCTAssertTrue(cablePage.contains(link.id), "Kabelliste fehlt: \(link.id)")
+            XCTAssertTrue(cablePage.contains(link.label), "Kabelbeschriftung fehlt: \(link.label)")
+        }
         let text = try XCTUnwrap(pdf.string)
         for label in ["MuteDeck", "OBS", "BlackHole", "G8", "Funkmikrofone", "USB", "WLAN"] { XCTAssertTrue(text.contains(label), label) }
         if let folder = ProcessInfo.processInfo.environment["MERLIN_TEST_OUTPUT"] {

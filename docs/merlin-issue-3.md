@@ -85,3 +85,16 @@ gegen `feature/companion-emulator-issue-1`; keine Integration in den Hauptbranch
 Issue #3 bleibt bis zur Hardwareabnahme offen. Lokales App-ZIP und Plan unter
 `output/` sind verfügbar; App-ZIP nach Entpacken erneut erfolgreich mit
 `codesign --verify --strict` geprüft.
+
+## Ergänzung 0.3.1: Kabelliste in der Vorschau
+
+Die bisher nur im PDF sichtbare zweite Seite ist jetzt direkt im Reiter
+Übersichtsplan über die Seitenauswahl erreichbar: Seite 1 Übersichtsplan,
+Seite 2 Geräte und Kabelliste. Vorschau und PDF verwenden dieselben Seiten;
+Erweiterungen mit zusätzlichen Materialseiten bleiben unterstützt.
+Alle 19 Swift-Tests einschließlich Prüfung sämtlicher Kabelkennungen und
+-beschriftungen auf PDF-Seite 2 erfolgreich. Die zweite Seite wurde erneut
+als Bild gerendert und visuell geprüft.
+Die Aktualisierung auf 0.3.1 wurde auf Merlin installiert; Seitenauswahl und
+Anzeige der zweiten Seite wurden in der installierten App visuell bestätigt.
+Die vorherige App und Einstellungen wurden lokal gesichert.

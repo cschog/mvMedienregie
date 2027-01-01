@@ -1,4 +1,4 @@
-# MV Medienregie Merlin / Companion Netzwerk 0.3.0
+# MV Medienregie Merlin / Companion Netzwerk 0.3.1
 
 Native SwiftUI-App für macOS 13 oder neuer, Apple Silicon. Die bestehende
 Companion-Netzwerk-App wird erweitert, App-Name und Bundle-ID bleiben gleich.
@@ -48,7 +48,10 @@ Rollback: gesicherte App zurückkopieren oder vorherigen Commit bauen. Vorher
 - **Netzwerk & iPad:** bestehende URL-/QR-Funktion, Tablet oder Emulator,
   bevorzugte Schnittstelle gespeichert; beim ersten Start WLAN vor ATEM-LAN.
 - **Übersichtsplan:** Vorschau, bearbeitbares/importierbares/exportierbares JSON
-  und PDF mit Signalplan plus Material-/Softwareliste. Standardplan zwei Seiten;
+  und PDF mit Signalplan plus Material-/Softwareliste. Über die sichtbare
+  Seitenauswahl zwischen **Seite 1 · Übersichtsplan** und **Seite 2 · Geräte und
+  Kabelliste** wechseln. Der PDF-Export enthält immer sämtliche Seiten.
+  Standardplan zwei Seiten;
   zusätzliche Materialien werden auf weitere Seiten umgebrochen.
 
 Technische Ergebnisse ersetzen nie die manuell abzuhakenden Funktionstests.

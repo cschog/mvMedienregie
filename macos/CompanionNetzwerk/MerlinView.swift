@@ -279,16 +279,19 @@ struct MerlinStartView: View {
 }
 struct PlanPreview: View {
     let plan: WiringPlan; let control: MicrophoneControl
+    let pageIndex: Int
     var body: some View {
-        let page = PlanPageView(plan: plan, control: control)
+        let pages = PlanDrawing.pages(plan, control: control)
+        let page = pages[min(max(0, pageIndex), pages.count-1)]
         if let image = NSImage(data: page.dataWithPDF(inside: page.bounds)) {
             Image(nsImage: image).resizable().aspectRatio(contentMode: .fit)
-                .accessibilityLabel("Geräte- und Verkabelungsplan; als PDF exportierbar")
+                .accessibilityLabel(pageIndex == 0 ? "Übersichtsplan, Seite 1" : "Geräte- und Kabelliste, Seite \(pageIndex+1)")
         }
     }
 }
 struct MerlinPlanView: View {
     @ObservedObject var model: MerlinModel
+    @State private var previewPage = 0
     @State private var draft = ""
     @State private var editing = false
     @State private var error = ""
@@ -308,7 +311,17 @@ struct MerlinPlanView: View {
                     }
                 }
                 Text("Vorlage mit Geräten, Signalwegen und Materialliste. Positionen und Beschriftungen sind ergänzbar. Änderungen am Plan verändern keine Geräte. PDF enthält den Plan und automatisch umbrochene Materialseiten.").foregroundColor(.secondary)
-                PlanPreview(plan: model.state.plan, control: model.state.profile.microphoneControl).frame(height: 620)
+                let pageCount = PlanDrawing.pages(model.state.plan, control: model.state.profile.microphoneControl).count
+                Picker("Vorschauseite", selection: $previewPage) {
+                    Text("Seite 1 · Übersichtsplan").tag(0)
+                    ForEach(1..<pageCount, id: \.self) { index in
+                        Text("Seite \(index+1) · Geräte und Kabelliste").tag(index)
+                    }
+                }.pickerStyle(.segmented)
+                Text("PDF ausgeben speichert immer alle \(pageCount) Seiten einschließlich der Kabelliste.")
+                    .font(.caption).foregroundColor(.secondary)
+                PlanPreview(plan: model.state.plan, control: model.state.profile.microphoneControl, pageIndex: min(previewPage, pageCount-1)).frame(height: 620)
+                    .onChange(of: pageCount) { count in previewPage = min(previewPage, count-1) }
                 if !error.isEmpty { Text(error).foregroundColor(.red).textSelection(.enabled) }
                 if editing {
                     Text("Planmodell bearbeiten").font(.headline)

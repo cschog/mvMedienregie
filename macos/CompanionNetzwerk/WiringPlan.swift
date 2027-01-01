@@ -165,7 +165,7 @@ enum PlanDrawing {
            ("Steuerung", "\(control.rawValue): Connection und Feedback testen. Nur eine Mikrofonsteuerung verwenden. LadioCast-Saalton separat manuell prüfen/steuern.")]
     }
     static func material(_ rows: ArraySlice<(String, String)>, page: Int) {
-        header("Material, Verbindungen und Software", subtitle: "Zuordnung der Kennzeichen · Aufbaucheck vor jeder Veranstaltung")
+        header("Geräte, Kabelliste und Software", subtitle: "Zuordnung der Kennzeichen · Aufbaucheck vor jeder Veranstaltung")
         for (index, row) in rows.enumerated() {
             let x: CGFloat = index < 14 ? 30 : 650
             let y = CGFloat(110 + (index % 14) * 51)
@@ -176,18 +176,21 @@ enum PlanDrawing {
         }
         text("Seite \(page) · Geräte und Portbelegung vor Ort prüfen. Export ändert keine Gerätekonfiguration.", NSRect(x: 30, y: 855, width: 1200, height: 20), size: 10)
     }
+    static func pages(_ plan: WiringPlan, control: MicrophoneControl) -> [NSView] {
+        var pages: [NSView] = [PlanPageView(plan: plan, control: control)]
+        let rows = materialRows(plan, control: control)
+        for offset in stride(from: 0, to: rows.count, by: 28) {
+            pages.append(MaterialPageView(rows: Array(rows[offset..<min(offset+28, rows.count)]), page: pages.count+1))
+        }
+        return pages
+    }
     static func pdf(_ plan: WiringPlan, control: MicrophoneControl) throws -> Data {
         try plan.validate()
         let document = PDFDocument()
-        func append(_ view: NSView) throws {
+        for view in pages(plan, control: control) {
             let single = PDFDocument(data: view.dataWithPDF(inside: view.bounds))
             guard let page = single?.page(at: 0) else { throw PlanError.invalid }
             document.insert(page, at: document.pageCount)
-        }
-        try append(PlanPageView(plan: plan, control: control))
-        let rows = materialRows(plan, control: control)
-        for offset in stride(from: 0, to: rows.count, by: 28) {
-            try append(MaterialPageView(rows: Array(rows[offset..<min(offset+28, rows.count)]), page: document.pageCount+1))
         }
         guard let data = document.dataRepresentation() else { throw PlanError.invalid }; return data
     }
