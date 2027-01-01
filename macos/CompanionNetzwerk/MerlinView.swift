@@ -3,18 +3,32 @@ import Combine
 import AppKit
 import UniformTypeIdentifiers
 
+typealias MerlinSnapshotReader = (MerlinProfile, Int?, [String: AppObservation], @escaping (MerlinSnapshot) -> Void) -> Void
+
 final class MerlinModel: ObservableObject {
     @Published var state: MerlinState
     @Published var checks: [Diagnostic] = []
     @Published var checkedAt: Date?
     @Published var loading = false
+    @Published var exportingPDF = false
     @Published var message = ""
     @Published var storageError = ""
     @Published var audioInventory: [AudioDeviceInfo] = []
     private var loadFailed = false
     private let storage: MerlinStorage
-    init(storage: MerlinStorage = .local) {
+    private let snapshotReader: MerlinSnapshotReader
+    private var checkRevision = UUID()
+    private var companionPort: Int {
+        let saved = UserDefaults.standard.integer(forKey: "companionPort")
+        return saved == 0 ? 8000 : saved
+    }
+    init(storage: MerlinStorage = .local, snapshotReader: @escaping MerlinSnapshotReader = { profile, port, apps, done in
+        DispatchQueue.global(qos: .userInitiated).async {
+            done(NativeInventory.snapshot(profile: profile, companionPort: port, apps: apps))
+        }
+    }) {
         self.storage = storage
+        self.snapshotReader = snapshotReader
         do { state = try storage.load() }
         catch { state = MerlinState(); loadFailed = true; storageError = "Speicher konnte nicht geladen werden: \(error.localizedDescription). Datei bleibt unverändert: \(storage.url.path). App nach Sicherung/Reparatur neu starten." }
     }
@@ -44,15 +58,16 @@ final class MerlinModel: ObservableObject {
         state.run = ChecklistRun()
         state.run.optionalItems = old.optionalItems
         state.run.customInstructions = old.customInstructions
-        checks = []; checkedAt = nil; save()
+        checkRevision = UUID(); checks = []; checkedAt = nil; save()
     }
-    func profileChanged() { checks = []; checkedAt = nil; save() }
-    func refresh() {
-        guard !loading else { return }
+    func profileChanged() { checkRevision = UUID(); checks = []; checkedAt = nil; save() }
+    func refresh(completion: ((Bool) -> Void)? = nil) {
+        guard !loading, !exportingPDF || completion != nil else { completion?(false); return }
         loading = true
         let profile = state.profile
-        let port = UserDefaults.standard.integer(forKey: "companionPort")
-        let actualPort = port == 0 ? 8000 : port
+        let actualPort = companionPort
+        let revision = checkRevision
+        let runID = state.run.id
         let running = NSWorkspace.shared.runningApplications
         var apps: [String: AppObservation] = [:]
         for (key, _) in MerlinDiagnostics.apps {
@@ -61,14 +76,52 @@ final class MerlinModel: ObservableObject {
             let installed = !path.isEmpty && path.hasSuffix(".app") && FileManager.default.fileExists(atPath: path)
             apps[key] = .init(installed: installed, running: installed && running.contains { $0.bundleURL?.standardizedFileURL == url })
         }
-        DispatchQueue.global(qos: .userInitiated).async {
-            let snapshot = NativeInventory.snapshot(profile: profile, companionPort: (1...65535).contains(actualPort) ? actualPort : nil, apps: apps)
+        snapshotReader(profile, (1...65535).contains(actualPort) ? actualPort : nil, apps) { snapshot in
             let checks = MerlinDiagnostics.evaluate(snapshot, profile: profile)
             DispatchQueue.main.async {
                 self.loading = false
-                // Do not publish a result for an edited profile.
-                guard self.state.profile == profile else { return }
+                guard self.state.profile == profile, self.companionPort == actualPort,
+                      self.checkRevision == revision, self.state.run.id == runID else {
+                    completion?(false); return
+                }
                 self.checks = checks; self.audioInventory = snapshot.audio ?? []; self.checkedAt = Date()
+                completion?(true)
+            }
+        }
+    }
+    // Also used by tests without a save dialog. Export always performs a new read-only check.
+    func prepareChecklistPDF(completion: @escaping (Result<Data, Error>) -> Void) {
+        guard !loading, !exportingPDF else { completion(.failure(ChecklistPDFError.busy)); return }
+        exportingPDF = true
+        refresh { success in
+            defer { self.exportingPDF = false }
+            guard success, let checkedAt = self.checkedAt else { completion(.failure(ChecklistPDFError.changed)); return }
+            do { completion(.success(try ChecklistPDF.make(state: self.state, checks: self.checks,
+                                                          checkedAt: checkedAt, storageError: self.storageError))) }
+            catch { completion(.failure(error)) }
+        }
+    }
+    func exportChecklistPDF() {
+        guard !loading, !exportingPDF else { message = ChecklistPDFError.busy.localizedDescription; return }
+        exportingPDF = true
+        // Leave SwiftUI menu tracking before presenting a sheet (also in full screen).
+        DispatchQueue.main.async {
+            let panel = NSSavePanel(); panel.nameFieldStringValue = "MV-Merlin-Checkliste.pdf"
+            panel.allowedContentTypes = [.pdf]
+            let selected: (NSApplication.ModalResponse) -> Void = { response in
+                self.exportingPDF = false
+                guard response == .OK, let url = panel.url else { return }
+                self.prepareChecklistPDF { result in
+                    do {
+                        let data = try result.get(); try data.write(to: url, options: .atomic)
+                        self.message = "PDF mit frisch geprüften Statuswerten gespeichert: \(url.path)"
+                    } catch { self.message = "PDF-Export fehlgeschlagen: \(error.localizedDescription)" }
+                }
+            }
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                panel.beginSheetModal(for: window, completionHandler: selected)
+            } else {
+                panel.begin(completionHandler: selected)
             }
         }
     }
@@ -151,7 +204,9 @@ struct MerlinChecklistView: View {
                         .onChange(of: model.state.run.eventName) { _ in model.save() }
                     Button("Neue MV vorbereiten") { confirmNew = true }
                     Button("Jetzt prüfen") { model.refresh() }.disabled(model.loading)
-                    Menu("Export") {
+                    Menu(model.exportingPDF ? "PDF-Export läuft …" : "Export") {
+                        Button("PDF mit aktuellen Checks …") { model.exportChecklistPDF() }
+                            .disabled(model.loading || model.exportingPDF)
                         Button("Prüfliste kopieren") { model.copyReport() }
                         Button("Als Text speichern …") { model.exportReport() }
                     }

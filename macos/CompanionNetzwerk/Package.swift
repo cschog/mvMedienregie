@@ -8,7 +8,7 @@ let package = Package(
     targets: [
         .target(name: "CompanionNetwork", path: ".",
                 exclude: ["Tests", "README.md", "build.command", "build"],
-                sources: ["CompanionConnection.swift", "CompanionNetzwerk.swift", "MerlinState.swift", "MerlinDiagnostics.swift", "WiringPlan.swift", "MerlinView.swift"],
+                sources: ["CompanionConnection.swift", "CompanionNetzwerk.swift", "MerlinState.swift", "MerlinDiagnostics.swift", "WiringPlan.swift", "ChecklistPDF.swift", "PDFFormRegistry.swift", "MerlinView.swift"],
                 swiftSettings: [.define("TESTING")]),
         .testTarget(name: "CompanionNetworkTests", dependencies: ["CompanionNetwork"], path: "Tests")
     ]

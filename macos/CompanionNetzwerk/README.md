@@ -1,4 +1,4 @@
-# MV Medienregie Merlin / Companion Netzwerk 0.3.1
+# MV Medienregie Merlin / Companion Netzwerk 0.3.2
 
 Native SwiftUI-App für macOS 13 oder neuer, Apple Silicon. Die bestehende
 Companion-Netzwerk-App wird erweitert, App-Name und Bundle-ID bleiben gleich.
@@ -61,6 +61,26 @@ früheres Häkchen erhalten bleibt. Nicht technisch prüfbare Zustände müssen
 manuell bestätigt werden. Nicht verwendetes Zubehör kann pro Punkt explizit
 optional markiert werden; die Endkontrolle bleibt immer Pflicht. Fehler der
 nicht gewählten Mikrofonvariante blockieren den Fallback nicht.
+
+## Checkliste direkt als PDF
+
+**MV-Checkliste → Export → PDF mit aktuellen Checks …** öffnet die Dateiauswahl.
+Nach Wahl des Speicherorts liest die App die technischen Zustände erneut und
+exportiert eine lokale, ausfüllbare PDF. Bestehende manuelle Häkchen,
+Bestätigungszeiten, Veranstaltungsname, optionale Punkte und eigene Anweisungen
+werden übernommen. Die PDF enthält alle manuellen Funktionstests, technische
+Statuswerte mit Prüfzeitpunkt und ausfüllbare Bemerkungsfelder.
+
+Die Prüfung bleibt lesend. Prozess-/Portstatus ersetzt keine Teams-, OBS-,
+Audio- oder Companion-Funktionsprüfung. Während einer laufenden Prüfung ist
+kein zweiter PDF-Export möglich. Ändert sich Profil, Port oder Durchlauf während
+der Prüfung, wird kein veralteter Stand gespeichert; Export erneut starten.
+Lange Anweisungen erzeugen zusätzliche Seiten. Speichern erfolgt atomar.
+
+PDF-Kästchen sind direkt anklickbar und druckbar. Der Export übernimmt den
+App-Stand als Momentaufnahme; nachträgliche PDF-Eingaben synchronisieren weder
+App-Häkchen noch technische Statuswerte. Dafür erneut aus der App exportieren.
+Keine Python-Installation oder Cloud-Verbindung erforderlich: native PDFKit-Ausgabe.
 
 ## Profil und Datenschutz
 

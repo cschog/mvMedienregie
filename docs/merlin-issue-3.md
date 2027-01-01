@@ -98,3 +98,39 @@ als Bild gerendert und visuell geprüft.
 Die Aktualisierung auf 0.3.1 wurde auf Merlin installiert; Seitenauswahl und
 Anzeige der zweiten Seite wurden in der installierten App visuell bestätigt.
 Die vorherige App und Einstellungen wurden lokal gesichert.
+
+## Ergänzung 0.3.2: PDF mit aktuellen Checks direkt aus der App
+
+Unter MV-Checkliste → Export → PDF mit aktuellen Checks wird nach Auswahl des
+Speicherorts eine neue lesende Diagnose durchgeführt. Die PDF übernimmt den
+aktuellen Durchlauf mit manuellen Bestätigungen und Zeitstempeln, optionalen
+Punkten und eigenen Anweisungen. Technische Statuswerte und Prüfzeitpunkt bleiben
+klar von den manuellen Funktionstests getrennt. Exportierte Kästchen und
+Bemerkungsfelder sind interaktiv; Änderungen in der PDF synchronisieren nicht
+zurück in die App. Lange Anweisungen erzeugen weitere Seiten.
+
+Laufende/doppelte Exportanfragen und Profil-/Port-/Durchlaufwechsel während der
+Prüfung verhindern das Speichern veralteter Ergebnisse. Auch ein Wechsel zum
+alten Profilwert zurück wird anhand einer Prüfungsrevision erkannt. Der
+Speicherdialog wird nach Ende der Menüverarbeitung als Fenster-Sheet geöffnet;
+der Ablauf wurde im Vollbildmodus erfolgreich geprüft.
+
+Die Ausgabe verwendet native AppKit-/PDFKit-Funktionen. PDFKit kann bei neu
+erstellten Widgets die kanonische AcroForm-Struktur auslassen. PDFFormRegistry
+registriert deshalb dieselben Widgets als indirekte Felder im Katalog und in
+den Seiten. Die Ergänzung ist auf frisch erzeugte eigene PDFKit-Dateien mit
+klassischer XRef-Tabelle begrenzt; fremde PDFs werden damit nicht importiert.
+Vorhandene korrekte Formularregistrierung bleibt unverändert. Kein zusätzlicher
+Laufzeitdienst und keine Python-Abhängigkeit in der installierten App.
+
+Prüfung: 25 Swift-Tests und 45 bestehende Linux-Tests erfolgreich. Bestätigungen,
+Unicode-Eingaben, Speicherung/Wiederöffnung, kanonischer Formularbaum,
+Nachpagination, neue Diagnosen und Ablehnung veralteter Ergebnisse geprüft.
+Nativer Build und lokale Signaturprüfung erfolgreich; Version 0.3.2 installiert.
+Der vollständige Export wurde über das Menü der installierten App durchgeführt.
+Die fünf ausgegebenen Seiten wurden visuell geprüft. Ein unabhängiger PDF-Leser
+bestätigt 24 Checkboxen und acht Textfelder, übereinstimmende Feld-/Widget-Werte,
+On-/Off-Erscheinungsbilder sowie korrektes Ausfüllen und Speichern.
+
+Hardware-/Teams-Abnahmepunkte aus dem ursprünglichen Protokoll bleiben offen;
+der PDF-Export führt keine Mute-, Routing- oder Verbindungsänderungen aus.
