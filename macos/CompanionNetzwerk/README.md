@@ -1,4 +1,4 @@
-# MV Medienregie Merlin / Companion Netzwerk 0.3.2
+# MV Medienregie Merlin / Companion Netzwerk 0.3.3
 
 Native SwiftUI-App für macOS 13 oder neuer, Apple Silicon. Die bestehende
 Companion-Netzwerk-App wird erweitert, App-Name und Bundle-ID bleiben gleich.
@@ -35,6 +35,9 @@ Dock-/Spotlight-Start und Signatur nach Installation vor Ort kontrollieren.
 Rollback: gesicherte App zurückkopieren oder vorherigen Commit bauen. Vorher
 `~/Library/Application Support/CompanionNetzwerk/merlin.json` sichern. Die alte
 0.2.0-App ignoriert diesen neuen Speicher; die QR-Einstellungen bleiben kompatibel.
+
+Die installierte Versionsnummer steht direkt neben dem App-Titel im Kopfbereich.
+Sie wird aus den Bundle-Metadaten gelesen.
 
 ## Vier Arbeitsbereiche
 

@@ -169,7 +169,11 @@ struct MerlinRootView: View {
             HStack {
                 Image(systemName: "checklist").font(.title)
                 VStack(alignment: .leading) {
-                    Text("MV Medienregie · Merlin").font(.title2).bold()
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text("MV Medienregie · Merlin").font(.title2).bold()
+                        Text("Version \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unbekannt")")
+                            .font(.callout).foregroundColor(.secondary).textSelection(.enabled)
+                    }
                     Text("Aufbauen, prüfen und gemeinsam startklar werden").foregroundColor(.secondary)
                 }
                 Spacer()

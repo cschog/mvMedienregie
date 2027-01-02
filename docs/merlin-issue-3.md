@@ -134,3 +134,12 @@ On-/Off-Erscheinungsbilder sowie korrektes Ausfüllen und Speichern.
 
 Hardware-/Teams-Abnahmepunkte aus dem ursprünglichen Protokoll bleiben offen;
 der PDF-Export führt keine Mute-, Routing- oder Verbindungsänderungen aus.
+
+## Ergänzung 0.3.3: Versionsnummer im Kopfbereich
+
+Die installierte Versionsnummer steht dauerhaft neben dem App-Titel. Sie wird
+zur Laufzeit aus CFBundleShortVersionString gelesen, damit Anzeige und App-Build
+übereinstimmen. Version 0.3.3 gebaut, Signatur geprüft und auf Merlin installiert;
+die Anzeige wurde in der laufenden App visuell bestätigt. Bestehende 25 Swift-
+Tests erfolgreich; für diese reine Anzeigeänderung wurden keine neuen Tests
+angelegt. Profil und Checklisten-Durchlauf bleiben erhalten.
