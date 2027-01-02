@@ -30,7 +30,7 @@ enum ControlAddress {
             .trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty {
             if mode == .emulator { throw ControlAddressError.missingEmulator }
-            text = "/"
+            throw ControlAddressError.invalidAddress
         }
         // Keep support for legacy tablet paths without a leading slash.
         if mode == .tablet && !text.hasPrefix("/") && !text.contains(":") {
@@ -51,6 +51,10 @@ enum ControlAddress {
                   components.port.map({ (1...65535).contains($0) }) ?? true else {
                 throw ControlAddressError.invalidAddress
             }
+        }
+        let route = components.path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        guard !["", "admin", "connections", "buttons", "surfaces", "triggers", "settings", "emulator"].contains(route) else {
+            throw ControlAddressError.invalidAddress
         }
         components.host = host
         components.port = port
@@ -80,5 +84,18 @@ enum WebCheck: Equatable {
             guard let http = response as? HTTPURLResponse else { return .unavailable }
             return (200...299).contains(http.statusCode) ? .reachable : .httpError(http.statusCode)
         } catch { return .unavailable }
+    }
+}
+
+
+// Keep an explicit selection; initially prefer Wi-Fi over the isolated ATEM LAN.
+enum NetworkSelection {
+    static func choose(_ addresses: [NetworkAddress], previousID: String,
+                       preferredInterface: String?, wifiInterfaces: Set<String>, defaultInterface: String) -> NetworkAddress? {
+        addresses.first { $0.id == previousID }
+            ?? addresses.first { $0.name == preferredInterface }
+            ?? addresses.first { wifiInterfaces.contains($0.name) }
+            ?? addresses.first { $0.name == defaultInterface }
+            ?? addresses.first
     }
 }

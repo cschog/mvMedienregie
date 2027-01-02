@@ -109,7 +109,7 @@ enum QRCode {
         filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
         let scaled = output.transformed(by: CGAffineTransform(scaleX: 9, y: 9))
-        let context = CIContext()
+        let context = CIContext(options: [.useSoftwareRenderer: true])
         guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
         return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
@@ -170,6 +170,7 @@ final class NetworkModel: ObservableObject {
         if let port = Int(portText), (1...65535).contains(port) {
             UserDefaults.standard.set(port, forKey: "companionPort")
         }
+        if let selected = selected { UserDefaults.standard.set(selected.name, forKey: "companionPreferredInterface") }
         UserDefaults.standard.set(pathText, forKey: "companionPath")
         UserDefaults.standard.set(emulatorAddress, forKey: "companionEmulatorAddress")
         UserDefaults.standard.set(mode.rawValue, forKey: "companionMode")
@@ -211,10 +212,10 @@ final class NetworkModel: ObservableObject {
                 let oldSelection = self.selectedID
                 let oldInterface = self.selected?.name
                 self.addresses = addresses
-                self.selectedID = addresses.first(where: { $0.id == oldSelection })?.id
-                    ?? addresses.first(where: { $0.name == oldInterface })?.id
-                    ?? addresses.first(where: { $0.name == route.name })?.id
-                    ?? addresses.first?.id ?? ""
+                self.selectedID = NetworkSelection.choose(addresses, previousID: oldSelection,
+                    preferredInterface: UserDefaults.standard.string(forKey: "companionPreferredInterface") ?? oldInterface,
+                    wifiInterfaces: Set(addresses.filter { NetworkReader.isWifi($0.name) }.map(\.name)),
+                    defaultInterface: route.name)?.id ?? ""
                 self.defaultInterface = route.name
                 self.gateway = route.gateway
                 self.localCompanion = localhost
@@ -393,7 +394,7 @@ struct ContentView: View {
 struct CompanionNetzwerkApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            MerlinRootView()
         }
     }
 }

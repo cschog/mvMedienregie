@@ -36,14 +36,16 @@ cat > "$APP/Contents/Info.plist" <<'PLIST'
     <key>CFBundleName</key><string>Companion Netzwerk</string>
     <key>CFBundleDisplayName</key><string>Companion Netzwerk</string>
     <key>CFBundlePackageType</key><string>APPL</string>
-    <key>CFBundleShortVersionString</key><string>0.2.0</string>
-    <key>CFBundleVersion</key><string>2</string>
+    <key>CFBundleShortVersionString</key><string>0.3.3</string>
+    <key>CFBundleVersion</key><string>6</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSLocalNetworkUsageDescription</key>
     <string>Prüft, ob der Companion-Server über das lokale Netzwerk für das iPad erreichbar ist.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Liest den Verbindungsstatus des konfigurierten Saallautsprechers für den MV-Startcheck.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>Der WLAN-Name kann zur Orientierung am Veranstaltungsort angezeigt werden. Die App fragt keine Standortdaten ab.</string>
 </dict>
@@ -56,9 +58,18 @@ echo "Erstelle native macOS-App ..."
     -framework AppKit \
     -framework CoreImage \
     -framework CoreWLAN \
+    -framework CoreAudio \
+    -framework IOBluetooth \
+    -framework PDFKit \
     -o "$APP/Contents/MacOS/CompanionNetzwerk" \
     "$HERE/CompanionNetzwerk.swift" \
-    "$HERE/CompanionConnection.swift"
+    "$HERE/CompanionConnection.swift" \
+    "$HERE/MerlinState.swift" \
+    "$HERE/MerlinDiagnostics.swift" \
+    "$HERE/WiringPlan.swift" \
+    "$HERE/ChecklistPDF.swift" \
+    "$HERE/PDFFormRegistry.swift" \
+    "$HERE/MerlinView.swift"
 
 # Sign outside synced folders, which may attach Finder metadata during a build.
 /usr/bin/codesign --force --sign - "$APP"
